@@ -37,7 +37,9 @@ La plantilla limpia de Carta SS queda pendiente para habilitar emisión instituc
 
 ## Reinicio
 
-Desde la raíz: `docker compose up -d --build`. Para iniciar las imágenes ya construidas sin descargar: `docker compose up -d --no-build --pull never`.
+Desde la raíz (modo estándar con redes internas, único puerto expuesto en frontend): `docker compose up -d --build`. Para iniciar las imágenes ya construidas sin descargar: `docker compose up -d --no-build --pull never`.
+
+Para depuración local exponiendo PostgreSQL y API únicamente en `127.0.0.1`: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d`.
 
 Estado: `docker compose ps`. Detener conservando datos: `docker compose stop`.
 

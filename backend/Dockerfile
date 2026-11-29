@@ -6,20 +6,27 @@ COPY ["TecNM.Api.csproj", "./"]
 RUN dotnet restore "TecNM.Api.csproj"
 
 COPY . .
-RUN dotnet publish "TecNM.Api.csproj" -c Release -o /app/publish --no-restore
+RUN dotnet publish "TecNM.Api.csproj" -c Release -o /app/publish --no-restore /p:UseAppHost=false
 
-# Etapa 2: Runtime ligero
+# Etapa 2: Runtime ligero y endurecido (no-root)
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine AS runtime
 WORKDIR /app
 
-RUN apk add --no-cache icu-libs icu-data-full tzdata
+RUN apk add --no-cache icu-libs icu-data-full tzdata \
+    && mkdir -p /app/storage \
+    && chown -R $APP_UID:$APP_UID /app
 
 ENV ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_URLS=http://+:8080 \
     DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=false
 
-COPY --from=build /app/publish .
+COPY --from=build --chown=$APP_UID:$APP_UID /app/publish .
+
+USER $APP_UID
 
 EXPOSE 8080
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=15s --retries=5 \
+    CMD wget -qO- http://127.0.0.1:8080/api/health > /dev/null || exit 1
 
 ENTRYPOINT ["dotnet", "TecNM.Api.dll"]

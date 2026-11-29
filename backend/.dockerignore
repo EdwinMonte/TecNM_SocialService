@@ -1,5 +1,10 @@
 bin/
 obj/
+TestResults/
+.vs/
+.git/
 .env
 .env.*
+*.md
+**/specs/
 !Dockerfile

@@ -3,12 +3,12 @@ services:
     image: postgres:18-alpine
     container_name: tecnm_postgres
     restart: unless-stopped
+    networks:
+      - data_net
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-tecnm_sspp}
       POSTGRES_USER: ${POSTGRES_USER:-tecnm_app}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tecnm_dev_pass}
-    ports:
-      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pgdata:/var/lib/postgresql
       - ./database/design/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
@@ -29,6 +29,9 @@ services:
       dockerfile: Dockerfile
     container_name: tecnm_backend
     restart: unless-stopped
+    networks:
+      - data_net
+      - app_net
     depends_on:
       db:
         condition: service_healthy
@@ -53,8 +56,12 @@ services:
     volumes:
       - storage_data:/app/storage
       - "${DOCUMENT_FONTS_PATH:-./backend/Resources/Documents/fonts}:/app/document-fonts:ro"
-    ports:
-      - "${BACKEND_PORT:-6080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
 
   frontend:
     build:
@@ -62,10 +69,28 @@ services:
       dockerfile: frontend/Dockerfile
     container_name: tecnm_frontend
     restart: unless-stopped
+    networks:
+      - app_net
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
       - "${FRONTEND_PORT:-6070}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  data_net:
+    name: tecnm_data_net
+    driver: bridge
+    internal: true
+  app_net:
+    name: tecnm_app_net
+    driver: bridge
 
 volumes:
   pgdata:
