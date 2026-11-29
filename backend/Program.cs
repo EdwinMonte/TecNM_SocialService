@@ -3,12 +3,14 @@ using TecNM.Api.Modules.Expedients.Pdf;
 using TecNM.Api.Modules.Expedients.Templates;
 using System.Text;
 using System.Security.Claims;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using TecNM.Api.Core.Entities;
 using TecNM.Api.Core.Http;
+using TecNM.Api.Core.OpenApi;
 using TecNM.Api.Core.Security;
 using TecNM.Api.Core.Storage;
 using TecNM.Api.Data;
@@ -16,6 +18,7 @@ using TecNM.Api.Modules.Auth;
 using TecNM.Api.Modules.Catalogs;
 using TecNM.Api.Modules.Companies;
 using TecNM.Api.Modules.Expedients;
+using TecNM.Api.Modules.Integration;
 using TecNM.Api.Modules.Internships;
 using TecNM.Api.Modules.Quality;
 using TecNM.Api.Modules.Realtime;
@@ -88,6 +91,8 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
 
 builder.Services.AddControllers();
+builder.Services.AddTecNmOpenApi(configuration, builder.Environment);
+builder.Services.Configure<IntegrationOptions>(configuration.GetSection(IntegrationOptions.SectionName));
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<DocumentReviewPresenceRegistry>();
 builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
@@ -132,6 +137,7 @@ builder.Services.AddScoped<SocialServiceService>();
 builder.Services.AddScoped<InternshipsService>();
 builder.Services.AddScoped<QualityService>();
 builder.Services.AddScoped<ReportsService>();
+builder.Services.AddScoped<IntegrationService>();
 
 builder.Services.AddScoped<PasswordHasher<User>>();
 builder.Services.AddSingleton(jwtSettings);
@@ -194,10 +200,19 @@ builder.Services
                 return Task.CompletedTask;
             }
         };
-    });
+    })
+    .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(
+        ApiKeyAuthenticationDefaults.AuthenticationScheme,
+        _ => { });
 builder.Services.AddAuthorization(options =>
 {
     options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+    options.AddPolicy(ApiKeyAuthenticationDefaults.PolicyName, p =>
+    {
+        p.AddAuthenticationSchemes(ApiKeyAuthenticationDefaults.AuthenticationScheme);
+        p.RequireAuthenticatedUser();
+        p.RequireClaim("scope", ApiKeyAuthenticationDefaults.ReadScope);
+    });
     options.AddPolicy("SocialServiceList", p => p.RequireRole("department_head", "social_service_officer"));
     options.AddPolicy("InternshipList", p => p.RequireRole("department_head", "internship_coordinator"));
     options.AddPolicy("SocialServiceRead", p => p.RequireRole("department_head", "social_service_officer", "student"));
@@ -223,8 +238,10 @@ if (args.Contains(ImportTemplatesArg) || args.Contains(ImportBrandingArg))
 app.UseExceptionHandler();
 app.UseHttpsRedirection();
 app.UseCors(FrontendCors);
+app.UseTecNmSwaggerUi();
 app.UseAuthentication();
 app.UseAuthorization();
+app.MapTecNmOpenApi();
 app.MapGet("/api/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapHub<SsppHub>("/api/hubs/sspp").RequireAuthorization();
 app.MapControllers();

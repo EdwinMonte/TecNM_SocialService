@@ -53,5 +53,6 @@ Prueba de humo prevista: `curl` con cookie jar sobre HTTPS. Debe cubrir login in
 - [`Modules/Internships/`](./Modules/Internships/): trámite de Prácticas Profesionales (Anexo XVII) con spec en [`Modules/Internships/specs/`](./Modules/Internships/specs/internships.spec.md).
 - [`Modules/Quality/`](./Modules/Quality/): trazabilidad y Producto No Conforme (PNC) con spec en [`Modules/Quality/specs/`](./Modules/Quality/specs/quality.spec.md).
 - [`Modules/Reports/`](./Modules/Reports/): indicadores institucionales y vistas SQL con spec en [`Modules/Reports/specs/`](./Modules/Reports/specs/reports.spec.md).
+- [`Modules/Integration/`](./Modules/Integration/): API RESTful pública de integración institucional (`/api/v1/institutional/*`, `X-Api-Key`, OpenAPI/Swagger) con spec en [`Modules/Integration/specs/`](./Modules/Integration/specs/integration.spec.md).
 
 Contratos compartidos raíz: directorio [`docs/specs/`](../docs/specs/). Única fuente canónica de verdad.

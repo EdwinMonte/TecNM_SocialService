@@ -41,6 +41,12 @@ services:
       Cors__AllowedOrigin: ${Cors__AllowedOrigin:-http://localhost:${FRONTEND_PORT:-6070},https://localhost:${FRONTEND_PORT:-6070},http://127.0.0.1:${FRONTEND_PORT:-6070},https://127.0.0.1:${FRONTEND_PORT:-6070}}
       Storage__RootPath: "/app/storage"
       Documents__FontsRootPath: "/app/document-fonts"
+      Integration__Clients__0__Name: ${INTEGRATION_CLIENT_NAME:-servicios-escolares-dev}
+      Integration__Clients__0__Key: ${INTEGRATION_CLIENT_KEY:-dev-tecnm-sspp-integration-key-2026}
+      Integration__Clients__0__Enabled: ${INTEGRATION_CLIENT_ENABLED:-true}
+      Integration__Clients__0__Scopes__0: "sspp.read"
+      OpenApi__ExposePublicSpec: ${OPENAPI_EXPOSE_PUBLIC_SPEC:-true}
+      OpenApi__ExposeInternalSpec: ${OPENAPI_EXPOSE_INTERNAL_SPEC:-false}
     volumes:
       - storage_data:/app/storage
       - "${DOCUMENT_FONTS_PATH:-./backend/Resources/Documents/fonts}:/app/document-fonts:ro"

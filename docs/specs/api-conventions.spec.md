@@ -20,6 +20,7 @@ Fuente canónica compartida por backend y frontend para todos los módulos poste
 | Prácticas Profesionales | [internships.spec.md](./internships.spec.md) | 7 |
 | Calidad (bitácora y PNC) | [quality.spec.md](./quality.spec.md) | 8 |
 | Reportes e indicadores | [reports.spec.md](./reports.spec.md) | 8 |
+| Integración Institucional (API Pública v1) | [integration-api.spec.md](./integration-api.spec.md) | Implementado |
 
 Plan de ejecución: [02-backend-roadmap.md](../plans/02-backend-roadmap.md).
 
