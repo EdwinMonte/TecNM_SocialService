@@ -6,8 +6,20 @@ namespace TecNM.Api.Modules.Companies;
 
 [ApiController]
 [Route("api/companies")]
-public class CompaniesController(CompaniesService companiesService) : ControllerBase
+public class CompaniesController(
+    CompaniesService companiesService,
+    IPostalCodeLookupClient postalCodeLookup) : ControllerBase
 {
+
+    [Authorize(Policy = "CompaniesRead")]
+    [HttpGet("postal-codes/{postalCode}")]
+    public async Task<ActionResult<PostalCodeLookupResponse>> LookupPostalCode(
+        string postalCode,
+        CancellationToken cancellationToken = default)
+    {
+        var result = await postalCodeLookup.LookupAsync(postalCode, cancellationToken);
+        return Ok(result);
+    }
 
     [Authorize(Policy = "CompaniesRead")]
     [HttpGet]

@@ -39,6 +39,15 @@ public sealed record CompanyRequest(
 
 public sealed record UpdateStatusRequest(bool IsActive);
 
+public sealed record PostalCodeLookupResponse(
+    string PostalCode,
+    string Country,
+    string State,
+    string? StateAbbreviation,
+    IReadOnlyList<string> Settlements,
+    string Source,
+    bool FromCache);
+
 // --- DTOs para Supervisores ---
 public sealed record CompanySupervisorResponse(
     long Id,

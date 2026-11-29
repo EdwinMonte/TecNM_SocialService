@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using TecNM.Api.Core.Entities;
 using TecNM.Api.Core.Http;
@@ -91,8 +92,20 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
 
 builder.Services.AddControllers();
+builder.Services.AddMemoryCache();
 builder.Services.AddTecNmOpenApi(configuration, builder.Environment);
 builder.Services.Configure<IntegrationOptions>(configuration.GetSection(IntegrationOptions.SectionName));
+builder.Services.Configure<PostalCodeServiceOptions>(configuration.GetSection(PostalCodeServiceOptions.SectionName));
+builder.Services.AddHttpClient<IPostalCodeLookupClient, PostalCodeLookupService>((serviceProvider, client) =>
+{
+    var opts = serviceProvider.GetRequiredService<IOptions<PostalCodeServiceOptions>>().Value;
+    var baseUrl = string.IsNullOrWhiteSpace(opts.BaseUrl) ? "https://api.zippopotam.us/" : opts.BaseUrl.Trim();
+    if (!baseUrl.EndsWith('/')) baseUrl += "/";
+    client.BaseAddress = new Uri(baseUrl, UriKind.Absolute);
+    client.Timeout = TimeSpan.FromSeconds(Math.Clamp(opts.TimeoutSeconds, 1, 30));
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("TecNM-SSPP/1.0");
+});
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<DocumentReviewPresenceRegistry>();
 builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();

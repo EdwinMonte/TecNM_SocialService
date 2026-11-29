@@ -161,8 +161,35 @@ interface AgreementRequest {
 
 Compatibilidad trámite–convenio: `social_service` acepta `general_framework`, `social_service`, `collaboration`. `internship` acepta `general_framework`, `internship`, `dual_education`, `collaboration`.
 
+## 4. Consulta externa de Código Postal — `/api/companies/postal-codes/{postalCode}`
+
+Consumo saliente *server-to-server* hacia el servicio web externo de códigos postales de México (por defecto `https://api.zippopotam.us/mx/{postalCode}`, configurable vía `ExternalServices:PostalCode`) como soporte al alta y edición de empresas.
+
+```ts
+interface PostalCodeLookupResponse {
+  postalCode: string;
+  country: string;
+  state: string;
+  stateAbbreviation: string | null;
+  settlements: string[];
+  source: string;
+  fromCache: boolean;
+}
+```
+
+| Método y ruta | Acceso | Éxito | Errores |
+| --- | --- | --- | --- |
+| `GET /api/companies/postal-codes/{postalCode}` | `CompaniesRead` (`Staff`) | `200 PostalCodeLookupResponse` | `400 validation.failed`, `404 companies.postal_code_not_found`, `503 external.postal_code_unavailable` |
+
+Reglas:
+- `postalCode` debe cumplir `^\d{5}$` (`400 validation.failed` en campo `postalCode` si no cumple).
+- Resultados exitosos se almacenan en caché en memoria (`CacheMinutes`, default `1440`) devolviendo `fromCache: true` en consultas subsecuentes.
+- Timeout HTTP acotado (`TimeoutSeconds`, default `5`). Si el servicio está deshabilitado, agota tiempo, responde `5xx` o devuelve JSON inválido, responde `503 external.postal_code_unavailable`.
+- **Resiliencia UI:** Un `404` o `503` informa al usuario sin bloquear el guardado manual de `city` y `state`.
+
 ## Flujos UI esperados
 
 - Directorio de empresas con filtros (sector, tamaño, interna, vigencia de convenio).
+- Alta/edición de empresa con consulta externa de código postal para autocompletar `Estado` y sugerir colonias al `Domicilio`, con degradación controlada si el servicio externo no está disponible.
 - Detalle de empresa con pestañas: Datos · Supervisores · Convenios · Trámites (lectura).
 - Tablero de convenios con badge de `validity` y alerta de próximos a vencer.

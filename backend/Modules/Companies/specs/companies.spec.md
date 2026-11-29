@@ -14,6 +14,7 @@ Contrato compartido: [spec raíz de empresas](../../../../docs/specs/companies.s
   - Campos calculados en respuesta: `activeSupervisorsCount` y `hasValidAgreement`.
   - Validaciones: RFC en mayúsculas (regex `^[A-Z&Ñ]{3,4}\d{6}[A-Z0-9]{3}$`), unicidad lógica de RFC activo (`409 companies.duplicated_rfc`), tamaño obligatorio si sector es `private` (`422 companies.size_required`).
   - `DELETE` con soft delete; error `409 companies.in_use` si tiene supervisores, convenios o trámites vinculados.
+  - Consulta externa de código postal (`GET /api/companies/postal-codes/{postalCode}`): delega en `IPostalCodeLookupClient` (`PostalCodeLookupService`) mediante `HttpClient` tipado y `IMemoryCache`. Configurado en `ExternalServices:PostalCode` (`Enabled`, `BaseUrl`, `TimeoutSeconds`, `CacheMinutes`, `ProviderName`). Errores normalizados a `400 validation.failed`, `404 companies.postal_code_not_found` y `503 external.postal_code_unavailable`.
 
 - `SupervisorsController` (`/api/companies/{companyId}/supervisors`):
   - CRUD anidado garantizando integridad de pertenencia de supervisores a la empresa.

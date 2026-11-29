@@ -25,3 +25,6 @@ public class BusinessRuleException(string code, string message, IDictionary<stri
 
 public class ValidationException(IDictionary<string, string[]> errors)
     : AppException(400, "validation.failed", "Uno o más campos presentan errores de validación.", "Error de validación", errors);
+
+public class ExternalServiceException(string code, string message)
+    : AppException(503, code, message, "Servicio externo no disponible");

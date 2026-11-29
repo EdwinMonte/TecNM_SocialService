@@ -15,8 +15,8 @@ import {
   UiToast,
 } from '../../shared/components'
 import { hasRole } from '../../shared/composables/useSession'
-import { deleteCompany, getCompanies, saveCompany, setCompanyStatus } from './api'
-import { companyTypeLabels, type Company, type CompanyRequest, type CompanyType } from './types'
+import { deleteCompany, getCompanies, lookupPostalCode, saveCompany, setCompanyStatus } from './api'
+import { companyTypeLabels, type Company, type CompanyRequest, type CompanyType, type PostalCodeLookupResponse } from './types'
 import CompanyRelations from './CompanyRelations.vue'
 
 const canManage = computed(() => hasRole('department_head', 'social_service_officer', 'internship_coordinator'))
@@ -43,6 +43,12 @@ const editingId = ref<number | null>(null)
 const deleting = ref<Company | null>(null)
 const selected = ref<Company | null>(null)
 const toast = ref<InstanceType<typeof UiToast> | null>(null)
+
+// Consulta externa de código postal
+const postalLookupLoading = ref(false)
+const postalLookupResult = ref<PostalCodeLookupResponse | null>(null)
+const postalLookupNotice = ref('')
+let postalLookupController: AbortController | undefined
 
 // Autocompletado con debounce de 280 ms
 const autocompleteSuggestions = ref<Company[]>([])
@@ -260,12 +266,72 @@ onBeforeUnmount(() => {
   sequence++
   clearTimeout(timer)
   controller?.abort()
+  postalLookupController?.abort()
 })
+
+function resetPostalLookup(): void {
+  postalLookupController?.abort()
+  postalLookupController = undefined
+  postalLookupLoading.value = false
+  postalLookupResult.value = null
+  postalLookupNotice.value = ''
+}
+
+const canLookupPostalCode = computed(() => /^[0-9]{5}$/.test((form.postalCode ?? '').trim()))
+
+async function consultPostalCode(): Promise<void> {
+  const cp = (form.postalCode ?? '').trim()
+  if (!/^[0-9]{5}$/.test(cp)) {
+    postalLookupResult.value = null
+    postalLookupNotice.value = 'Captura 5 dígitos en el código postal para consultar.'
+    return
+  }
+
+  postalLookupController?.abort()
+  const localController = new AbortController()
+  postalLookupController = localController
+  postalLookupLoading.value = true
+  postalLookupNotice.value = ''
+
+  try {
+    const result = await lookupPostalCode(cp, localController.signal)
+    if (postalLookupController !== localController) return
+    postalLookupResult.value = result
+    if (result.state) {
+      form.state = result.state
+    }
+  } catch (e: any) {
+    if (e?.code === 'ERR_CANCELED') return
+    if (postalLookupController !== localController) return
+    postalLookupResult.value = null
+    postalLookupNotice.value = problemMessage(
+      e,
+      'No fue posible consultar el código postal. Puedes capturar ciudad y estado manualmente.',
+    )
+  } finally {
+    if (postalLookupController === localController) {
+      postalLookupLoading.value = false
+    }
+  }
+}
+
+function applySettlement(settlement: string): void {
+  const current = (form.address ?? '').trim()
+  const label = `Col. ${settlement}`
+  if (!current) {
+    form.address = label
+    return
+  }
+  if (!current.toLowerCase().includes(settlement.toLowerCase())) {
+    form.address = `${current}, ${label}`
+  }
+}
 
 function edit(company?: Company): void {
   editingId.value = company?.id ?? null
   Object.assign(form, company ?? blank())
   formError.value = ''
+  resetPostalLookup()
   open.value = true
 }
 
@@ -345,7 +411,10 @@ const companyValidation = useFormValidation(() =>
     email: optionalEmail,
   }),
 )
-watchValidation(open, () => companyValidation.reset())
+watchValidation(open, (isOpen) => {
+  companyValidation.reset()
+  if (!isOpen) resetPostalLookup()
+})
 
 onMounted(async () => {
   await Promise.all([loadKpiPool(), load()])
@@ -741,13 +810,64 @@ onMounted(async () => {
             maxlength="100"
             v-bind="companyValidation.field('state', 'Estado')"
           />
-          <UiField
-            :model-value="form.postalCode ?? ''"
-            @update:model-value="form.postalCode = $event"
-            label="Código postal"
-            pattern="[0-9]{5}"
-            v-bind="companyValidation.field('postalCode', 'Código postal')"
-          />
+          <div class="postal-code-group">
+            <UiField
+              :model-value="form.postalCode ?? ''"
+              @update:model-value="
+                form.postalCode = $event;
+                postalLookupResult = null;
+                postalLookupNotice = ''
+              "
+              label="Código postal"
+              maxlength="5"
+              pattern="[0-9]{5}"
+              v-bind="companyValidation.field('postalCode', 'Código postal')"
+            />
+            <UiButton
+              type="button"
+              variant="secondary"
+              size="sm"
+              class="postal-lookup-btn"
+              :loading="postalLookupLoading"
+              :disabled="!canLookupPostalCode || postalLookupLoading"
+              @click="consultPostalCode"
+            >
+              Consultar CP
+            </UiButton>
+          </div>
+        </div>
+        <div
+          v-if="postalLookupResult || postalLookupNotice"
+          class="postal-feedback"
+          role="status"
+          aria-live="polite"
+        >
+          <template v-if="postalLookupResult">
+            <div class="postal-feedback__header">
+              <UiBadge tone="success">
+                CP {{ postalLookupResult.postalCode }} verificado · {{ postalLookupResult.source }}
+              </UiBadge>
+              <span class="postal-feedback__meta">
+                Estado aplicado: <strong>{{ postalLookupResult.state }}</strong>
+                <template v-if="postalLookupResult.fromCache"> · desde caché</template>
+              </span>
+            </div>
+            <div v-if="postalLookupResult.settlements.length" class="postal-settlements">
+              <span class="postal-settlements__label">Colonias sugeridas (clic para agregar al domicilio):</span>
+              <div class="postal-settlements__chips">
+                <button
+                  v-for="settlement in postalLookupResult.settlements.slice(0, 8)"
+                  :key="settlement"
+                  type="button"
+                  class="settlement-chip"
+                  @click="applySettlement(settlement)"
+                >
+                  + {{ settlement }}
+                </button>
+              </div>
+            </div>
+          </template>
+          <p v-else class="postal-feedback__notice">{{ postalLookupNotice }}</p>
         </div>
         <div class="form-grid-2">
           <UiField
@@ -1335,6 +1455,84 @@ select.modern-select {
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 0.75rem;
   align-items: start;
+}
+
+.postal-code-group {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.45rem;
+}
+
+.postal-code-group > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.postal-lookup-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  margin-bottom: 1px;
+}
+
+.postal-feedback {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--color-border-light);
+  background: var(--color-surface-subtle, rgba(27, 57, 106, 0.04));
+  font-size: 0.8rem;
+}
+
+.postal-feedback__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.postal-feedback__meta {
+  color: var(--color-text-secondary);
+}
+
+.postal-feedback__notice {
+  margin: 0;
+  color: var(--color-text-secondary);
+}
+
+.postal-settlements {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.postal-settlements__label {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.postal-settlements__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.settlement-chip {
+  border: 1px solid var(--color-border-light);
+  background: var(--color-surface-card, transparent);
+  color: var(--color-text-primary);
+  border-radius: 999px;
+  padding: 0.2rem 0.6rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.settlement-chip:hover,
+.settlement-chip:focus-visible {
+  border-color: var(--color-primary, #1b396a);
+  outline: none;
 }
 
 .checkbox-row {

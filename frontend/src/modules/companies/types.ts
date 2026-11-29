@@ -13,3 +13,12 @@ export interface CompanyRequest {
 export interface Company extends CompanyRequest {
   id: number; isActive: boolean; activeSupervisorsCount: number; hasValidAgreement: boolean
 }
+export interface PostalCodeLookupResponse {
+  postalCode: string
+  country: string
+  state: string
+  stateAbbreviation: string | null
+  settlements: string[]
+  source: string
+  fromCache: boolean
+}
