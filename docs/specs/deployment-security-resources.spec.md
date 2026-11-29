@@ -1,0 +1,113 @@
+# Seguridad de Variables de Entorno, Límites de Recursos y Monitoreo de Contenedores
+
+Especificación canónica para la configuración estricta de secretos (`.env`), asignación de límites de recursos en contenedores y monitoreo operativo en **TecNM SSPP**.
+
+---
+
+## 1. Configuración Estricta de Variables de Entorno (`.env`)
+
+### 1.1 Reglas Obligatorias
+
+- **Cero credenciales en código fuente o archivos versionados:** Ningún archivo rastreado por Git (`docker-compose.yml`, `appsettings*.json`, `.env.example`, scripts) puede contener contraseñas, llaves JWT o API Keys reutilizables.
+- **Fail-fast en Docker Compose:** Las variables sensibles en `docker-compose.yml` usan sintaxis obligatoria `${VAR:?mensaje}` sin valores por defecto. El stack no arranca si faltan.
+- **Integración opcional sin clave por defecto:** `INTEGRATION_CLIENT_ENABLED` inicia en `false` por defecto y `INTEGRATION_CLIENT_KEY` no tiene valor fallback.
+- **Carga de `.env` en ejecución local:** `backend/Program.cs` carga `backend/.env` o, en su defecto, el `.env` de la raíz del repositorio sin sobrescribir variables ya presentes en el entorno del proceso.
+
+### 1.2 Variables de Entorno Requeridas y Opcionales
+
+| Variable | Obligatoria | Descripción |
+| :--- | :---: | :--- |
+| `POSTGRES_DB` | Sí | Nombre de la base de datos PostgreSQL. |
+| `POSTGRES_USER` | Sí | Usuario de aplicación PostgreSQL. |
+| `POSTGRES_PASSWORD` | Sí | Contraseña de PostgreSQL (sin valor por defecto). |
+| `Jwt__SecretKey` | Sí | Llave simétrica HMAC-SHA256 de al menos 32 bytes UTF-8. |
+| `Cors__AllowedOrigin` | Sí | Lista de orígenes HTTPS absolutos o loopback local separados por coma/punto y coma. |
+| `FRONTEND_PORT` | No | Puerto publicado por Nginx (default `6070`). |
+| `INTEGRATION_CLIENT_ENABLED` | No | Habilita cliente inicial de integración `X-Api-Key` (default `false`). |
+| `INTEGRATION_CLIENT_NAME` | Si habilitado | Identificador del cliente institucional. |
+| `INTEGRATION_CLIENT_KEY` | Si habilitado | Llave `X-Api-Key` de al menos 32 bytes UTF-8. |
+| `OPENAPI_EXPOSE_PUBLIC_SPEC` | No | Expone `/openapi/v1-institutional.json` (default `true`). |
+| `OPENAPI_EXPOSE_INTERNAL_SPEC` | No | Expone `/openapi/internal.json` (default `false`). |
+| `EXTERNAL_POSTAL_CODE_*` | No | Configuración del servicio externo de códigos postales. |
+| `DB_*`, `BACKEND_*`, `FRONTEND_*` | No | Límites y reservas de CPU, RAM y PIDs por contenedor (ver sección 2). |
+| `CADVISOR_PORT`, `PROMETHEUS_PORT` | No | Puertos locales en `127.0.0.1` del perfil `monitoring` (defaults `8081` y `9090`). |
+
+### 1.3 Validación Fail-Fast en el Backend
+
+Al arrancar, `SecurityConfigurationValidator` valida:
+1. `ConnectionStrings:DefaultConnection` presente y no vacío.
+2. `Jwt:SecretKey` presente con longitud `>= 32` bytes UTF-8.
+3. `Jwt:Issuer`, `Jwt:Audience` no vacíos y `Jwt:LifetimeHours == 8`.
+4. `Cors:AllowedOrigin` con al menos un origen válido (HTTPS absoluto o loopback local).
+5. Todo cliente habilitado en `Integration:Clients` debe definir `Name` no vacío y `Key` de al menos 32 bytes UTF-8.
+6. En entornos productivos (`!Development && !Testing`), se rechazan secretos con valores placeholder o conocidos de desarrollo (`tecnm_dev_pass`, `CHANGE_ME`, `reemplazar_con`, `tu_password_aqui`, `TecNM_SSPP_Secret_Key_Dev_2026`, `dev-tecnm-sspp-integration-key-2026`).
+
+---
+
+## 2. Límites de Recursos de Contenedores
+
+Todos los servicios en `docker-compose.yml` definen `deploy.resources.limits` (`cpus`, `memory`, `pids`), `deploy.resources.reservations` y rotación de logs (`json-file`, `max-size: 10m`, `max-file: 3`). Los valores son ajustables mediante `.env`:
+
+| Servicio | Contenedor | CPU Limit (default) | CPU Reservation | RAM Limit (default) | RAM Reservation | PIDs Limit | Tuning Adicional |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
+| `db` | `tecnm_postgres` | `1.0` (`DB_CPU_LIMIT`) | `0.25` | `512M` (`DB_MEMORY_LIMIT`) | `128M` | `100` | `shared_buffers=128MB`, `work_mem=4MB`, `max_connections=50` |
+| `backend` | `tecnm_backend` | `1.0` (`BACKEND_CPU_LIMIT`) | `0.25` | `512M` (`BACKEND_MEMORY_LIMIT`) | `128M` | `128` | `DOTNET_GCHeapHardLimitPercent=75` |
+| `frontend` | `tecnm_frontend` | `0.5` (`FRONTEND_CPU_LIMIT`) | `0.10` | `128M` (`FRONTEND_MEMORY_LIMIT`) | `32M` | `64` | Nginx Alpine ligero |
+| `cadvisor` *(perfil `monitoring`)* | `tecnm_cadvisor` | `0.25` | `0.05` | `128M` | `64M` | `64` | Solo `127.0.0.1:8081` |
+| `prometheus` *(perfil `monitoring`)* | `tecnm_prometheus` | `0.25` | `0.05` | `256M` | `64M` | `64` | Retención `15d`, solo `127.0.0.1:9090` |
+
+> **Presupuesto base (sin monitoreo):** máximo ~1.15 GB RAM y 2.5 vCPU.
+
+---
+
+## 3. Monitoreo de Recursos
+
+### 3.1 Perfil Opcional `monitoring` (cAdvisor + Prometheus)
+
+- **No se inicia por defecto:** `docker compose up -d` levanta únicamente `db`, `backend` y `frontend`.
+- **Acceso exclusivo en localhost:** cAdvisor (`http://127.0.0.1:8081`) y Prometheus (`http://127.0.0.1:9090`) se publican exclusivamente en `127.0.0.1`.
+- **Preparado para Grafana:** Prometheus opera en la red interna `monitoring_net` con el nombre de servicio `prometheus:9090`, permitiendo conectar Grafana posteriormente sin alterar la configuración base.
+- **Reglas de alerta (`monitoring/alerts.yml`):**
+  - `ContainerHighMemoryUsage`: memoria > 85% del límite por 2m.
+  - `ContainerHighCpuUsage`: CPU > 85% del límite por 5m.
+  - `ContainerDown`: ausencia de métricas de un contenedor base por 1m.
+
+#### Comandos Operativos
+
+```bash
+# Arranque habitual (SIN monitoreo)
+docker compose up -d
+
+# Activar monitoreo junto con el stack
+docker compose --profile monitoring up -d
+
+# Activar solo monitoreo (si el stack ya está corriendo)
+docker compose --profile monitoring up -d cadvisor prometheus
+
+# Desactivar solo monitoreo sin detener la aplicación
+docker compose --profile monitoring stop cadvisor prometheus
+docker compose --profile monitoring rm -f cadvisor prometheus
+
+# Detener todo incluyendo monitoreo
+docker compose --profile monitoring down
+```
+
+#### Consulta de Métricas
+
+- **cAdvisor UI:** `http://127.0.0.1:8081/containers/`
+- **Prometheus UI / Targets:** `http://127.0.0.1:9090/targets`
+- **Prometheus Alertas:** `http://127.0.0.1:9090/alerts`
+- **Consultas PromQL útiles:**
+  - Uso de RAM (%) respecto al límite:
+    `100 * container_memory_working_set_bytes{name=~"tecnm_.*"} / container_spec_memory_limit_bytes{name=~"tecnm_.*"}`
+  - Uso de CPU (núcleos):
+    `rate(container_cpu_usage_seconds_total{name=~"tecnm_.*"}[1m])`
+
+### 3.2 Scripts Ligeros CLI (Windows y Linux)
+
+Para auditoría inmediata o ejecución programada (cron / Task Scheduler) sin contenedores adicionales:
+
+- **Windows (PowerShell):** `pwsh ./scripts/monitor-containers.ps1 [-CpuThreshold 85] [-MemThreshold 85]`
+- **Linux / macOS (Bash):** `./scripts/monitor-containers.sh [--cpu-threshold 85] [--mem-threshold 85]`
+
+Reportan por contenedor: estado, healthcheck, CPU%, RAM usada vs límite, PIDs, reinicios y bandera `OOMKilled`. Retornan código de salida `1` si algún contenedor supera umbrales, presenta `OOMKilled=true`, no está `running` o está `unhealthy`.

@@ -1,14 +1,38 @@
+x-default-logging: &default-logging
+  driver: "json-file"
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     image: postgres:18-alpine
     container_name: tecnm_postgres
     restart: unless-stopped
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "${DB_CPU_LIMIT:-1.0}"
+          memory: "${DB_MEMORY_LIMIT:-512M}"
+          pids: ${DB_PIDS_LIMIT:-100}
+        reservations:
+          cpus: "${DB_CPU_RESERVATION:-0.25}"
+          memory: "${DB_MEMORY_RESERVATION:-128M}"
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=${DB_SHARED_BUFFERS:-128MB}"
+      - "-c"
+      - "work_mem=${DB_WORK_MEM:-4MB}"
+      - "-c"
+      - "max_connections=${DB_MAX_CONNECTIONS:-50}"
     networks:
       - data_net
     environment:
-      POSTGRES_DB: ${POSTGRES_DB:-tecnm_sspp}
-      POSTGRES_USER: ${POSTGRES_USER:-tecnm_app}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-tecnm_dev_pass}
+      POSTGRES_DB: ${POSTGRES_DB:?Defina POSTGRES_DB en .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Defina POSTGRES_USER en .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env}
     volumes:
       - pgdata:/var/lib/postgresql
       - ./database/design/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
@@ -18,7 +42,7 @@ services:
       - ./database/seed/04_dev_students.sql:/docker-entrypoint-initdb.d/05_dev_students.sql:ro
       - ./database/seed/05_dev_tramites.sql:/docker-entrypoint-initdb.d/06_dev_tramites.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tecnm_app} -d ${POSTGRES_DB:-tecnm_sspp}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?Defina POSTGRES_USER en .env} -d ${POSTGRES_DB:?Defina POSTGRES_DB en .env}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -29,6 +53,16 @@ services:
       dockerfile: Dockerfile
     container_name: tecnm_backend
     restart: unless-stopped
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "${BACKEND_CPU_LIMIT:-1.0}"
+          memory: "${BACKEND_MEMORY_LIMIT:-512M}"
+          pids: ${BACKEND_PIDS_LIMIT:-128}
+        reservations:
+          cpus: "${BACKEND_CPU_RESERVATION:-0.25}"
+          memory: "${BACKEND_MEMORY_RESERVATION:-128M}"
     networks:
       - data_net
       - app_net
@@ -36,17 +70,18 @@ services:
       db:
         condition: service_healthy
     environment:
-      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=${POSTGRES_DB:-tecnm_sspp};Username=${POSTGRES_USER:-tecnm_app};Password=${POSTGRES_PASSWORD:-tecnm_dev_pass}"
-      Jwt__SecretKey: ${Jwt__SecretKey:-TecNM_SSPP_Secret_Key_Dev_2026_Minimum_32_Bytes!}
+      DOTNET_GCHeapHardLimitPercent: "${BACKEND_GC_HEAP_HARD_LIMIT_PERCENT:-75}"
+      ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=${POSTGRES_DB:?Defina POSTGRES_DB en .env};Username=${POSTGRES_USER:?Defina POSTGRES_USER en .env};Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env}"
+      Jwt__SecretKey: ${Jwt__SecretKey:?Defina Jwt__SecretKey (min 32 bytes UTF-8) en .env}
       Jwt__Issuer: "TecNM.Api"
       Jwt__Audience: "TecNM.Frontend"
       Jwt__LifetimeHours: "8"
       Cors__AllowedOrigin: ${Cors__AllowedOrigin:-http://localhost:${FRONTEND_PORT:-6070},https://localhost:${FRONTEND_PORT:-6070},http://127.0.0.1:${FRONTEND_PORT:-6070},https://127.0.0.1:${FRONTEND_PORT:-6070}}
       Storage__RootPath: "/app/storage"
       Documents__FontsRootPath: "/app/document-fonts"
-      Integration__Clients__0__Name: ${INTEGRATION_CLIENT_NAME:-servicios-escolares-dev}
-      Integration__Clients__0__Key: ${INTEGRATION_CLIENT_KEY:-dev-tecnm-sspp-integration-key-2026}
-      Integration__Clients__0__Enabled: ${INTEGRATION_CLIENT_ENABLED:-true}
+      Integration__Clients__0__Name: ${INTEGRATION_CLIENT_NAME:-}
+      Integration__Clients__0__Key: ${INTEGRATION_CLIENT_KEY:-}
+      Integration__Clients__0__Enabled: ${INTEGRATION_CLIENT_ENABLED:-false}
       Integration__Clients__0__Scopes__0: "sspp.read"
       OpenApi__ExposePublicSpec: ${OPENAPI_EXPOSE_PUBLIC_SPEC:-true}
       OpenApi__ExposeInternalSpec: ${OPENAPI_EXPOSE_INTERNAL_SPEC:-false}
@@ -69,6 +104,16 @@ services:
       dockerfile: frontend/Dockerfile
     container_name: tecnm_frontend
     restart: unless-stopped
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "${FRONTEND_CPU_LIMIT:-0.5}"
+          memory: "${FRONTEND_MEMORY_LIMIT:-128M}"
+          pids: ${FRONTEND_PIDS_LIMIT:-64}
+        reservations:
+          cpus: "${FRONTEND_CPU_RESERVATION:-0.10}"
+          memory: "${FRONTEND_MEMORY_RESERVATION:-32M}"
     networks:
       - app_net
     depends_on:
@@ -83,6 +128,66 @@ services:
       retries: 3
       start_period: 10s
 
+  cadvisor:
+    image: gcr.io/cadvisor/cadvisor:v0.51.0
+    container_name: tecnm_cadvisor
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "${CADVISOR_CPU_LIMIT:-0.25}"
+          memory: "${CADVISOR_MEMORY_LIMIT:-128M}"
+          pids: 64
+        reservations:
+          cpus: "0.05"
+          memory: "64M"
+    networks:
+      - monitoring_net
+    ports:
+      - "127.0.0.1:${CADVISOR_PORT:-8081}:8080"
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    command:
+      - "--housekeeping_interval=15s"
+      - "--docker_only=true"
+      - "--store_container_labels=false"
+
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    container_name: tecnm_prometheus
+    profiles: ["monitoring"]
+    restart: unless-stopped
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "${PROMETHEUS_CPU_LIMIT:-0.25}"
+          memory: "${PROMETHEUS_MEMORY_LIMIT:-256M}"
+          pids: 64
+        reservations:
+          cpus: "0.05"
+          memory: "64M"
+    networks:
+      - monitoring_net
+    depends_on:
+      - cadvisor
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=15d"
+      - "--web.enable-lifecycle"
+
 networks:
   data_net:
     name: tecnm_data_net
@@ -91,9 +196,14 @@ networks:
   app_net:
     name: tecnm_app_net
     driver: bridge
+  monitoring_net:
+    name: tecnm_monitoring_net
+    driver: bridge
 
 volumes:
   pgdata:
     name: tecnm_pg18_data
   storage_data:
     name: tecnm_storage_data
+  prometheus_data:
+    name: tecnm_prometheus_data

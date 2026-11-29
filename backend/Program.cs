@@ -36,53 +36,13 @@ const string ImportBrandingArg = "--import-document-branding";
 var builder = WebApplication.CreateBuilder(args.Where(arg => arg != ImportTemplatesArg && arg != ImportBrandingArg).ToArray());
 var configuration = builder.Configuration;
 
-var connectionString = configuration.GetConnectionString("DefaultConnection");
-if (string.IsNullOrWhiteSpace(connectionString))
-{
-    throw new InvalidOperationException(
-        "Falta ConnectionStrings__DefaultConnection en la configuración.");
-}
-
-var secret = configuration["Jwt:SecretKey"];
-if (string.IsNullOrWhiteSpace(secret) || Encoding.UTF8.GetByteCount(secret) < 32)
-{
-    throw new InvalidOperationException(
-        "Jwt__SecretKey es obligatorio y debe contener al menos 32 bytes UTF-8.");
-}
-
-var issuer = configuration["Jwt:Issuer"];
-var audience = configuration["Jwt:Audience"];
-var lifetimeHours = configuration.GetValue<int?>("Jwt:LifetimeHours");
-if (string.IsNullOrWhiteSpace(issuer) || string.IsNullOrWhiteSpace(audience) || lifetimeHours != 8)
-{
-    throw new InvalidOperationException(
-        "Jwt:Issuer, Jwt:Audience y Jwt:LifetimeHours=8 son obligatorios.");
-}
-
-var rawAllowedOrigins = configuration["Cors:AllowedOrigin"];
-var allowedOrigins = (rawAllowedOrigins ?? "")
-    .Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-    .Select(o => o.TrimEnd('/'))
-    .ToArray();
-
-if (allowedOrigins.Length == 0)
-{
-    throw new InvalidOperationException(
-        "Cors__AllowedOrigin es obligatorio.");
-}
-
-foreach (var origin in allowedOrigins)
-{
-    if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri)
-        || (originUri.Scheme != Uri.UriSchemeHttps && !originUri.IsLoopback))
-    {
-        throw new InvalidOperationException(
-            $"El origen CORS '{origin}' debe ser un origen HTTPS absoluto o loopback local.");
-    }
-}
-
-var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
-var jwtSettings = new JwtSettings(issuer, audience, lifetimeHours.Value, signingKey);
+var securityConfig = SecurityConfigurationValidator.Validate(configuration, builder.Environment);
+var connectionString = securityConfig.ConnectionString;
+var jwtSettings = securityConfig.JwtSettings;
+var allowedOrigins = securityConfig.AllowedOrigins;
+var issuer = jwtSettings.Issuer;
+var audience = jwtSettings.Audience;
+var signingKey = jwtSettings.SigningKey;
 
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
@@ -294,8 +254,14 @@ static void LoadDotEnv()
         return;
     }
 
-    var envPath = Path.Combine(backendDir.FullName, ".env");
-    if (!File.Exists(envPath))
+    var candidatePaths = new List<string> { Path.Combine(backendDir.FullName, ".env") };
+    if (backendDir.Parent is not null)
+    {
+        candidatePaths.Add(Path.Combine(backendDir.Parent.FullName, ".env"));
+    }
+
+    var envPath = candidatePaths.FirstOrDefault(File.Exists);
+    if (envPath is null)
     {
         return;
     }

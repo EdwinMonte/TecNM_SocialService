@@ -15,6 +15,7 @@ static void Check(bool condition, string description)
     if (!condition) throw new Exception(description);
 }
 DateExtractionChecks.TextChecks();
+SecurityConfigurationChecks.Run();
 var today = new DateOnly(2026, 12, 31);
 var doc = new ExpedientDocument { TramiteType = "general", DocumentCode = "IMSS", Status = "approved", DocumentDate = today };
 Check(ImssEligibilityService.IsCurrent(doc, today), "Approved current-year IMSS");

@@ -1,0 +1,48 @@
+groups:
+  - name: tecnm_sspp_containers
+    rules:
+      - alert: ContainerHighMemoryUsage
+        expr: |
+          (
+            container_memory_working_set_bytes{name=~"tecnm_(postgres|backend|frontend)"}
+            /
+            container_spec_memory_limit_bytes{name=~"tecnm_(postgres|backend|frontend)"}
+          ) * 100 > 85
+          and
+          container_spec_memory_limit_bytes{name=~"tecnm_(postgres|backend|frontend)"} > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Uso alto de memoria en {{ $labels.name }}"
+          description: "El contenedor {{ $labels.name }} supera el 85% de su límite de RAM ({{ printf \"%.1f\" $value }}%)."
+
+      - alert: ContainerHighCpuUsage
+        expr: |
+          (
+            rate(container_cpu_usage_seconds_total{name=~"tecnm_(postgres|backend|frontend)"}[2m])
+            /
+            (
+              container_spec_cpu_quota{name=~"tecnm_(postgres|backend|frontend)"}
+              /
+              container_spec_cpu_period{name=~"tecnm_(postgres|backend|frontend)"}
+            )
+          ) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Uso alto de CPU en {{ $labels.name }}"
+          description: "El contenedor {{ $labels.name }} supera el 85% de su límite de CPU ({{ printf \"%.1f\" $value }}%)."
+
+      - alert: ContainerDown
+        expr: |
+          absent(container_last_seen{name="tecnm_postgres"})
+          or absent(container_last_seen{name="tecnm_backend"})
+          or absent(container_last_seen{name="tecnm_frontend"})
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Contenedor base de TecNM SSPP sin métricas"
+          description: "Uno de los contenedores base (tecnm_postgres, tecnm_backend o tecnm_frontend) no reporta métricas a cAdvisor."
