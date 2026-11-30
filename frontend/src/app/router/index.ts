@@ -2,6 +2,7 @@ import { createRouter, createWebHistory } from 'vue-router'
 import { loadSession, clearSession } from '../../shared/composables/useSession'
 import { companiesRoutes } from '../../modules/companies/routes'
 
+import { auditRoutes } from '../../modules/audit'
 import { authRoutes, authenticatedAuthRoutes } from '../../modules/auth'
 import { catalogsRoutes } from '../../modules/catalogs'
 import { expedientsRoutes } from '../../modules/expedients'
@@ -34,6 +35,7 @@ const router = createRouter({
         ...internshipsRoutes,
         ...qualityRoutes,
         ...reportsRoutes,
+        ...auditRoutes,
       ],
     },
   ],

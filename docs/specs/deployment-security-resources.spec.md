@@ -20,16 +20,23 @@ Especificación canónica para la configuración estricta de secretos (`.env`), 
 | `POSTGRES_DB` | Sí | Nombre de la base de datos PostgreSQL. |
 | `POSTGRES_USER` | Sí | Usuario de aplicación PostgreSQL. |
 | `POSTGRES_PASSWORD` | Sí | Contraseña de PostgreSQL (sin valor por defecto). |
+| `POSTGRES_REPLICATION_USER` | Sí | Usuario dedicado de replicación física (`REPLICATION LOGIN`). |
+| `POSTGRES_REPLICATION_PASSWORD` | Sí | Contraseña del usuario de replicación (sin valor por defecto). |
+| `ConnectionStrings__ReadOnlyConnection` | No | Cadena hacia la réplica de solo lectura (`db_replica`). Si se omite en local, usa `DefaultConnection`. |
+| `Database__ReplicaMaxLagSeconds` | No | Lag máximo tolerado en segundos antes de fallback al primario (default `30`). |
+| `Database__ReplicaFallbackSeconds` | No | Ventana de enfriamiento del fallback al primario en segundos (default `30`). |
 | `Jwt__SecretKey` | Sí | Llave simétrica HMAC-SHA256 de al menos 32 bytes UTF-8. |
 | `Cors__AllowedOrigin` | Sí | Lista de orígenes HTTPS absolutos o loopback local separados por coma/punto y coma. |
 | `FRONTEND_PORT` | No | Puerto publicado por Nginx (default `6070`). |
+| `POSTGRES_REPLICA_PORT` | No | Puerto local en `127.0.0.1` de la réplica en `docker-compose.dev.yml` (default `5433`). |
 | `INTEGRATION_CLIENT_ENABLED` | No | Habilita cliente inicial de integración `X-Api-Key` (default `false`). |
 | `INTEGRATION_CLIENT_NAME` | Si habilitado | Identificador del cliente institucional. |
 | `INTEGRATION_CLIENT_KEY` | Si habilitado | Llave `X-Api-Key` de al menos 32 bytes UTF-8. |
 | `OPENAPI_EXPOSE_PUBLIC_SPEC` | No | Expone `/openapi/v1-institutional.json` (default `true`). |
 | `OPENAPI_EXPOSE_INTERNAL_SPEC` | No | Expone `/openapi/internal.json` (default `false`). |
 | `EXTERNAL_POSTAL_CODE_*` | No | Configuración del servicio externo de códigos postales. |
-| `DB_*`, `BACKEND_*`, `FRONTEND_*` | No | Límites y reservas de CPU, RAM y PIDs por contenedor (ver sección 2). |
+| `DB_*`, `DB_REPLICA_*`, `BACKEND_*`, `FRONTEND_*` | No | Límites y reservas de CPU, RAM y PIDs por contenedor (ver sección 2). |
+| `BACKUP_DIR`, `BACKUP_RETENTION_DAYS` | No | Ruta local y retención en días para scripts CLI de respaldo (default `./backups` y `28`). |
 | `CADVISOR_PORT`, `PROMETHEUS_PORT` | No | Puertos locales en `127.0.0.1` del perfil `monitoring` (defaults `8081` y `9090`). |
 
 ### 1.3 Validación Fail-Fast en el Backend
@@ -50,13 +57,14 @@ Todos los servicios en `docker-compose.yml` definen `deploy.resources.limits` (`
 
 | Servicio | Contenedor | CPU Limit (default) | CPU Reservation | RAM Limit (default) | RAM Reservation | PIDs Limit | Tuning Adicional |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| `db` | `tecnm_postgres` | `1.0` (`DB_CPU_LIMIT`) | `0.25` | `512M` (`DB_MEMORY_LIMIT`) | `128M` | `100` | `shared_buffers=128MB`, `work_mem=4MB`, `max_connections=50` |
+| `db` | `tecnm_postgres` | `1.0` (`DB_CPU_LIMIT`) | `0.25` | `512M` (`DB_MEMORY_LIMIT`) | `128M` | `100` | `shared_buffers=128MB`, `work_mem=4MB`, `max_connections=50`, `wal_level=replica`, `summarize_wal=on`, `archive_mode=on` |
+| `db_replica` | `tecnm_postgres_replica` | `0.5` (`DB_REPLICA_CPU_LIMIT`) | `0.15` | `256M` (`DB_REPLICA_MEMORY_LIMIT`) | `96M` | `80` | `hot_standby=on`, `hot_standby_feedback=on`, `max_standby_streaming_delay=60s` |
 | `backend` | `tecnm_backend` | `1.0` (`BACKEND_CPU_LIMIT`) | `0.25` | `512M` (`BACKEND_MEMORY_LIMIT`) | `128M` | `128` | `DOTNET_GCHeapHardLimitPercent=75` |
 | `frontend` | `tecnm_frontend` | `0.5` (`FRONTEND_CPU_LIMIT`) | `0.10` | `128M` (`FRONTEND_MEMORY_LIMIT`) | `32M` | `64` | Nginx Alpine ligero |
 | `cadvisor` *(perfil `monitoring`)* | `tecnm_cadvisor` | `0.25` | `0.05` | `128M` | `64M` | `64` | Solo `127.0.0.1:8081` |
 | `prometheus` *(perfil `monitoring`)* | `tecnm_prometheus` | `0.25` | `0.05` | `256M` | `64M` | `64` | Retención `15d`, solo `127.0.0.1:9090` |
 
-> **Presupuesto base (sin monitoreo):** máximo ~1.15 GB RAM y 2.5 vCPU.
+> **Presupuesto base (sin monitoreo, incluye réplica):** máximo ~1.41 GB RAM y 3.0 vCPU.
 
 ---
 

@@ -81,6 +81,7 @@ export function getSidebarNavigationForRoles(roles: string[]): NavigationItem[] 
       { label: 'Matriz Seguimiento (Excel)', to: '/reports/tracking', icon: 'tracking' },
       { label: 'Estadístico & Reporte 911', to: '/reports/stats', icon: 'stats' },
       { label: 'Producto No Conforme (PNC)', to: '/quality/pnc', icon: 'pnc' },
+      ...(isDeptHead ? [{ label: 'Bitácora de Auditoría', to: '/audit', icon: 'review' as const }] : []),
     ],
   })
 

@@ -37,6 +37,7 @@ try {
     Invoke-TestSql (Get-Content database/migrations/20261127_document_branding.sql -Raw)
     Invoke-TestSql (Get-Content database/migrations/20261127_unify_admin_into_department_head.sql -Raw)
     Invoke-TestSql (Get-Content database/migrations/20261129_institutional_logical_keys.sql -Raw)
+    Invoke-TestSql (Get-Content database/migrations/20261130_database_audit_triggers.sql -Raw)
     $env:DOCUMENT_TEST_CONNECTION = "Host=127.0.0.1;Port=$port;Database=document_checks;Username=postgres;Timeout=3"
     dotnet run --project backend.Tests/TecNM.DocumentChecks.csproj --verbosity quiet
     if ($LASTEXITCODE -ne 0) { throw 'Fallaron las comprobaciones.' }

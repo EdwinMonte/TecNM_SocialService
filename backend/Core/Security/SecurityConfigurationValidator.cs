@@ -6,6 +6,10 @@ namespace TecNM.Api.Core.Security;
 
 public sealed record ValidatedSecurityConfiguration(
     string ConnectionString,
+    string ReadOnlyConnectionString,
+    bool UsesDedicatedReadReplica,
+    int ReplicaMaxLagSeconds,
+    int ReplicaFallbackSeconds,
     JwtSettings JwtSettings,
     string[] AllowedOrigins);
 
@@ -39,6 +43,20 @@ public static class SecurityConfigurationValidator
             throw new InvalidOperationException(
                 "ConnectionStrings__DefaultConnection contiene credenciales de ejemplo o placeholder prohibidas en producción.");
         }
+
+        var rawReadOnlyConnection = configuration.GetConnectionString("ReadOnlyConnection");
+        var usesDedicatedReadReplica = !string.IsNullOrWhiteSpace(rawReadOnlyConnection)
+            && !string.Equals(rawReadOnlyConnection.Trim(), connectionString.Trim(), StringComparison.Ordinal);
+        var readOnlyConnectionString = usesDedicatedReadReplica ? rawReadOnlyConnection!.Trim() : connectionString;
+
+        if (usesDedicatedReadReplica && enforceStrictSecrets && ContainsForbiddenPlaceholder(readOnlyConnectionString))
+        {
+            throw new InvalidOperationException(
+                "ConnectionStrings__ReadOnlyConnection contiene credenciales de ejemplo o placeholder prohibidas en producción.");
+        }
+
+        var replicaMaxLagSeconds = Math.Clamp(configuration.GetValue<int?>("Database:ReplicaMaxLagSeconds") ?? 30, 1, 3600);
+        var replicaFallbackSeconds = Math.Clamp(configuration.GetValue<int?>("Database:ReplicaFallbackSeconds") ?? 30, 5, 600);
 
         var secret = configuration["Jwt:SecretKey"];
         if (string.IsNullOrWhiteSpace(secret) || Encoding.UTF8.GetByteCount(secret) < MinimumSecretBytes)
@@ -118,7 +136,14 @@ public static class SecurityConfigurationValidator
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
         var jwtSettings = new JwtSettings(issuer, audience, lifetimeHours.Value, signingKey);
 
-        return new ValidatedSecurityConfiguration(connectionString, jwtSettings, allowedOrigins);
+        return new ValidatedSecurityConfiguration(
+            connectionString,
+            readOnlyConnectionString,
+            usesDedicatedReadReplica,
+            replicaMaxLagSeconds,
+            replicaFallbackSeconds,
+            jwtSettings,
+            allowedOrigins);
     }
 
     private static bool ContainsForbiddenPlaceholder(string value)

@@ -288,6 +288,7 @@ await LinkageDatabaseChecks.RunAsync();
 await DatabaseChecks.RunAsync();
 await HttpChecks.RunAsync();
 await IntegrationApiChecks.RunAsync();
+await AuditAndReplicaChecks.RunAsync();
 await PostalCodeChecks.RunAsync();
 Console.WriteLine("Document policy checks passed.");
 

@@ -15,6 +15,7 @@ using TecNM.Api.Core.OpenApi;
 using TecNM.Api.Core.Security;
 using TecNM.Api.Core.Storage;
 using TecNM.Api.Data;
+using TecNM.Api.Modules.Audit;
 using TecNM.Api.Modules.Auth;
 using TecNM.Api.Modules.Catalogs;
 using TecNM.Api.Modules.Companies;
@@ -47,6 +48,7 @@ var signingKey = jwtSettings.SigningKey;
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 builder.Services.AddScoped<AuditInterceptor>();
+builder.Services.AddScoped<AuditSessionInterceptor>();
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
@@ -70,11 +72,29 @@ builder.Services.AddSignalR();
 builder.Services.AddSingleton<DocumentReviewPresenceRegistry>();
 builder.Services.AddScoped<IRealtimeNotifier, SignalRRealtimeNotifier>();
 
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton(serviceProvider => new ReadReplicaHealthGuard(
+    securityConfig.ConnectionString,
+    securityConfig.ReadOnlyConnectionString,
+    securityConfig.UsesDedicatedReadReplica,
+    securityConfig.ReplicaMaxLagSeconds,
+    securityConfig.ReplicaFallbackSeconds,
+    serviceProvider.GetRequiredService<TimeProvider>(),
+    serviceProvider.GetRequiredService<ILogger<ReadReplicaHealthGuard>>()));
+
 builder.Services.AddDbContext<TecNMDbContext>((serviceProvider, options) =>
 {
     var auditInterceptor = serviceProvider.GetRequiredService<AuditInterceptor>();
+    var auditSessionInterceptor = serviceProvider.GetRequiredService<AuditSessionInterceptor>();
     options.UseNpgsql(connectionString)
-           .AddInterceptors(auditInterceptor);
+           .AddInterceptors(auditInterceptor, auditSessionInterceptor);
+});
+
+builder.Services.AddDbContext<TecNMReadOnlyDbContext>((serviceProvider, options) =>
+{
+    var replicaGuard = serviceProvider.GetRequiredService<ReadReplicaHealthGuard>();
+    options.UseNpgsql(replicaGuard.ResolveConnectionString())
+           .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
 });
 
 builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
@@ -91,7 +111,6 @@ builder.Services.AddScoped<AgreementsService>();
 builder.Services.AddScoped<StudentsService>();
 builder.Services.AddScoped<StudentImportsService>();
 builder.Services.AddScoped<StudentAccountsService>();
-builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<ImssEligibilityService>();
 builder.Services.AddSingleton<OfficialPdfService>();
 builder.Services.AddScoped<TemplateCatalog>();
@@ -109,6 +128,7 @@ builder.Services.AddScoped<DocumentsService>();
 builder.Services.AddScoped<SocialServiceService>();
 builder.Services.AddScoped<InternshipsService>();
 builder.Services.AddScoped<QualityService>();
+builder.Services.AddScoped<AuditLogsService>();
 builder.Services.AddScoped<ReportsService>();
 builder.Services.AddScoped<IntegrationService>();
 

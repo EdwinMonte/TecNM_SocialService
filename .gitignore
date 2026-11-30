@@ -63,6 +63,7 @@ Thumbs.db
 # ==========================================
 docs/sources/
 
-# Archivos temporales, diagnósticos y pruebas locales
+# Archivos temporales, diagnósticos, respaldos y pruebas locales
 tmp/
 local-data/
+backups/

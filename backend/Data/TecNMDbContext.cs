@@ -3,8 +3,16 @@ using TecNM.Api.Core.Entities;
 
 namespace TecNM.Api.Data;
 
-public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : DbContext(options)
+public class TecNMDbContext : DbContext
 {
+    public TecNMDbContext(DbContextOptions<TecNMDbContext> options) : base(options)
+    {
+        Database.AutoTransactionBehavior = AutoTransactionBehavior.Always;
+    }
+
+    protected TecNMDbContext(DbContextOptions options) : base(options)
+    {
+    }
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserRole> UserRoles => Set<UserRole>();
@@ -33,6 +41,7 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
     public DbSet<TramiteStatusLog> TramiteStatusLogs => Set<TramiteStatusLog>();
     public DbSet<NonConformance> NonConformances => Set<NonConformance>();
     public DbSet<DistributedTransactionLog> DistributedTransactionLogs => Set<DistributedTransactionLog>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

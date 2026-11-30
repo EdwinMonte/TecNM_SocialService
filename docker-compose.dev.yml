@@ -5,6 +5,9 @@ services:
   db:
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+  db_replica:
+    ports:
+      - "127.0.0.1:${POSTGRES_REPLICA_PORT:-5433}:5432"
   backend:
     ports:
       - "127.0.0.1:${BACKEND_PORT:-6080}:8080"

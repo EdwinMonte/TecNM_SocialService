@@ -7,7 +7,7 @@ using TecNM.Api.Modules.Expedients;
 
 namespace TecNM.Api.Modules.Reports;
 
-public sealed partial class ReportsService(TecNMDbContext dbContext, ICurrentUser currentUser)
+public sealed partial class ReportsService(TecNMReadOnlyDbContext dbContext, ICurrentUser currentUser)
 {
     private static readonly string[] AllStatuses = ReportMetricRules.AllStatuses;
 

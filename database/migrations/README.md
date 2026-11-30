@@ -49,3 +49,6 @@ Aplicar `20261127_unify_admin_into_department_head.sql` con `ON_ERROR_STOP=1`. V
 
 ## Llaves Foráneas Lógicas e Idempotencia Multibase — 29 de noviembre de 2026
 Aplicar `20261129_institutional_logical_keys.sql` con `ON_ERROR_STOP=1` después de `20261127_unify_admin_into_department_head.sql`. Ejecuta preflight de duplicados *case-insensitive* en `students.control_number` y `students.curp`, normaliza matrículas/CURP/RFC/correos de autoridades, agrega `student_control_number` y `actor_email` a `tramite_status_logs` con backfill automático, y crea `distributed_transaction_logs` para conciliación idempotente (`/api/v1/institutional/transactions/*`).
+
+## Auditoría Activa en Base de Datos (`audit_logs` + Triggers) — 30 de noviembre de 2026
+Aplicar `20261130_database_audit_triggers.sql` con `ON_ERROR_STOP=1` después de `20261129_institutional_logical_keys.sql`. Crea la tabla inmutable `audit_logs`, el trigger de protección `trg_audit_logs_immutable`, la función genérica `fn_audit_row_change()` (con redacción de `password_hash`, `pdf` y `png`) y adjunta triggers `AFTER INSERT OR UPDATE OR DELETE` a las 17 entidades críticas del sistema. Es idempotente y no altera registros existentes.

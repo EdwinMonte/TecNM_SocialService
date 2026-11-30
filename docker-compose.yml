@@ -27,14 +27,35 @@ services:
       - "work_mem=${DB_WORK_MEM:-4MB}"
       - "-c"
       - "max_connections=${DB_MAX_CONNECTIONS:-50}"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "max_wal_senders=10"
+      - "-c"
+      - "max_replication_slots=10"
+      - "-c"
+      - "wal_keep_size=${DB_WAL_KEEP_SIZE:-256MB}"
+      - "-c"
+      - "hot_standby=on"
+      - "-c"
+      - "summarize_wal=on"
+      - "-c"
+      - "archive_mode=on"
+      - "-c"
+      - "archive_command=mkdir -p /var/lib/postgresql/wal_archive && test ! -f /var/lib/postgresql/wal_archive/%f && cp %p /var/lib/postgresql/wal_archive/%f"
     networks:
       - data_net
     environment:
       POSTGRES_DB: ${POSTGRES_DB:?Defina POSTGRES_DB en .env}
       POSTGRES_USER: ${POSTGRES_USER:?Defina POSTGRES_USER en .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env}
+      POSTGRES_REPLICATION_USER: ${POSTGRES_REPLICATION_USER:?Defina POSTGRES_REPLICATION_USER en .env}
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:?Defina POSTGRES_REPLICATION_PASSWORD en .env}
+      POSTGRES_REPLICATION_SLOT: ${POSTGRES_REPLICATION_SLOT:-tecnm_replica_slot}
     volumes:
       - pgdata:/var/lib/postgresql
+      - pg_wal_archive:/var/lib/postgresql/wal_archive
+      - ./database/replication/00_init_replication.sh:/docker-entrypoint-initdb.d/00_init_replication.sh:ro
       - ./database/design/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
       - ./database/seed/01_dev_users.sql:/docker-entrypoint-initdb.d/02_dev_users.sql:ro
       - ./database/seed/02_dev_catalogs.sql:/docker-entrypoint-initdb.d/03_dev_catalogs.sql:ro
@@ -46,6 +67,48 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  db_replica:
+    image: postgres:18-alpine
+    container_name: tecnm_postgres_replica
+    restart: unless-stopped
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          cpus: "${DB_REPLICA_CPU_LIMIT:-0.5}"
+          memory: "${DB_REPLICA_MEMORY_LIMIT:-256M}"
+          pids: ${DB_REPLICA_PIDS_LIMIT:-80}
+        reservations:
+          cpus: "${DB_REPLICA_CPU_RESERVATION:-0.15}"
+          memory: "${DB_REPLICA_MEMORY_RESERVATION:-96M}"
+    networks:
+      - data_net
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Defina POSTGRES_DB en .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Defina POSTGRES_USER en .env}
+      POSTGRES_PRIMARY_HOST: "db"
+      POSTGRES_PRIMARY_PORT: "5432"
+      POSTGRES_REPLICATION_USER: ${POSTGRES_REPLICATION_USER:?Defina POSTGRES_REPLICATION_USER en .env}
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:?Defina POSTGRES_REPLICATION_PASSWORD en .env}
+      POSTGRES_REPLICATION_SLOT: ${POSTGRES_REPLICATION_SLOT:-tecnm_replica_slot}
+      DB_REPLICA_SHARED_BUFFERS: ${DB_REPLICA_SHARED_BUFFERS:-64MB}
+      DB_REPLICA_WORK_MEM: ${DB_REPLICA_WORK_MEM:-4MB}
+      DB_REPLICA_MAX_CONNECTIONS: ${DB_REPLICA_MAX_CONNECTIONS:-50}
+      DB_REPLICA_MAX_STANDBY_DELAY: ${DB_REPLICA_MAX_STANDBY_DELAY:-60s}
+    entrypoint: ["sh", "/usr/local/bin/replica-entrypoint.sh"]
+    volumes:
+      - pgdata_replica:/var/lib/postgresql
+      - ./database/replication/replica-entrypoint.sh:/usr/local/bin/replica-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:?Defina POSTGRES_USER en .env} -d ${POSTGRES_DB:?Defina POSTGRES_DB en .env} && [ \"$(psql -U ${POSTGRES_USER:?Defina POSTGRES_USER en .env} -d ${POSTGRES_DB:?Defina POSTGRES_DB en .env} -tAc 'SELECT pg_is_in_recovery()')\" = 't' ]"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
 
   backend:
     build:
@@ -69,9 +132,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      db_replica:
+        condition: service_started
     environment:
       DOTNET_GCHeapHardLimitPercent: "${BACKEND_GC_HEAP_HARD_LIMIT_PERCENT:-75}"
       ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=${POSTGRES_DB:?Defina POSTGRES_DB en .env};Username=${POSTGRES_USER:?Defina POSTGRES_USER en .env};Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env}"
+      ConnectionStrings__ReadOnlyConnection: "Host=db_replica;Port=5432;Database=${POSTGRES_DB:?Defina POSTGRES_DB en .env};Username=${POSTGRES_USER:?Defina POSTGRES_USER en .env};Password=${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD en .env}"
+      Database__ReplicaMaxLagSeconds: "${DB_REPLICA_MAX_LAG_SECONDS:-30}"
+      Database__ReplicaFallbackSeconds: "${DB_REPLICA_FALLBACK_SECONDS:-30}"
       Jwt__SecretKey: ${Jwt__SecretKey:?Defina Jwt__SecretKey (min 32 bytes UTF-8) en .env}
       Jwt__Issuer: "TecNM.Api"
       Jwt__Audience: "TecNM.Frontend"
@@ -203,6 +271,10 @@ networks:
 volumes:
   pgdata:
     name: tecnm_pg18_data
+  pgdata_replica:
+    name: tecnm_pg18_replica_data
+  pg_wal_archive:
+    name: tecnm_pg18_wal_archive
   storage_data:
     name: tecnm_storage_data
   prometheus_data:

@@ -3,7 +3,7 @@ set -euo pipefail
 
 CPU_THRESHOLD=85
 MEM_THRESHOLD=85
-CONTAINERS=("tecnm_postgres" "tecnm_backend" "tecnm_frontend")
+CONTAINERS=("tecnm_postgres" "tecnm_postgres_replica" "tecnm_backend" "tecnm_frontend")
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
