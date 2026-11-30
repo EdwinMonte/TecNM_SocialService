@@ -907,7 +907,7 @@ onMounted(async () => {
     </div>
 
     <!-- Modal de Creación / Edición -->
-    <UiDialog v-model="dialogOpen" :title="dialogTitle" size="lg">
+    <UiDialog v-model="dialogOpen" :title="dialogTitle" size="md">
       <form novalidate class="dialog-form" @submit.prevent="handleSave">
         <UiAlert
           v-if="formError && !activityValidation.hasErrors.value"
@@ -919,49 +919,61 @@ onMounted(async () => {
 
         <UiFormErrors :validation="activityValidation" />
 
-        <div class="dialog-grid-2">
-          <UiField
-            v-model="form.code"
-            label="Clave Oficial"
-            hint="1 a 32 caracteres en mayúsculas, números, guion o guion bajo"
-            placeholder="Ej. ACT-TI"
-            required
-            v-bind="activityValidation.field('code', 'Clave Oficial')"
-          />
+        <div class="dialog-section-box">
+          <div class="dialog-section-head">
+            <span class="dialog-section-tag">IDENTIFICACIÓN Y ALCANCE</span>
+            <span class="dialog-section-meta">Campos obligatorios *</span>
+          </div>
+
+          <div class="dialog-grid-2">
+            <UiField
+              v-model="form.code"
+              label="Clave Oficial"
+              hint="Mayúsculas, números o guion (1–32)"
+              placeholder="Ej. ACT-TI"
+              required
+              v-bind="activityValidation.field('code', 'Clave Oficial')"
+            />
+
+            <UiField
+              v-model="form.appliesTo"
+              label="Proceso Aplicable"
+              as="select"
+              hint="Trámites donde se habilita"
+              required
+              v-bind="activityValidation.field('appliesTo', 'Proceso Aplicable')"
+            >
+              <template #options>
+                <option value="both">Servicio Social y Prácticas</option>
+                <option value="social_service">Solo Servicio Social</option>
+                <option value="internship">Solo Prácticas Profesionales</option>
+              </template>
+            </UiField>
+          </div>
 
           <UiField
-            v-model="form.appliesTo"
-            label="Proceso Aplicable"
-            as="select"
-            hint="Define en qué trámites aparecerá disponible"
+            v-model="form.name"
+            label="Nombre del Tipo de Actividad"
+            placeholder="Ej. Desarrollo de Software y Soluciones TI"
             required
-            v-bind="activityValidation.field('appliesTo', 'Proceso Aplicable')"
-          >
-            <template #options>
-              <option value="both">Servicio Social y Prácticas</option>
-              <option value="social_service">Solo Servicio Social</option>
-              <option value="internship">Solo Prácticas Profesionales</option>
-            </template>
-          </UiField>
+            v-bind="activityValidation.field('name', 'Nombre del Tipo de Actividad')"
+          />
         </div>
 
-        <UiField
-          v-model="form.name"
-          label="Nombre del Tipo de Actividad"
-          hint="Denominación clara para expedientes y reportes institucionales"
-          placeholder="Ej. Desarrollo de Software y Soluciones TI"
-          required
-          v-bind="activityValidation.field('name', 'Nombre del Tipo de Actividad')"
-        />
+        <div class="dialog-section-box">
+          <div class="dialog-section-head">
+            <span class="dialog-section-tag">DETALLE OPERATIVO</span>
+            <span class="dialog-section-meta">Opcional</span>
+          </div>
 
-        <UiField
-          v-model="form.description"
-          label="Descripción Operativa (Opcional)"
-          as="textarea"
-          hint="Alcance o ejemplos de actividades incluidas en esta clasificación"
-          placeholder="Describe brevemente qué actividades comprende esta categoría..."
-          v-bind="activityValidation.field('description', 'Descripción Operativa')"
-        />
+          <UiField
+            v-model="form.description"
+            label="Descripción de Actividades"
+            as="textarea"
+            placeholder="Describe brevemente qué actividades comprende esta categoría..."
+            v-bind="activityValidation.field('description', 'Descripción Operativa')"
+          />
+        </div>
       </form>
 
       <template #actions>
@@ -1016,9 +1028,10 @@ onMounted(async () => {
   display: flex;
   flex-direction: column;
   height: 100%;
+  max-height: 100%;
   min-height: 0;
   overflow: hidden;
-  padding: 12px 22px 10px !important;
+  padding: 2px 2px 0 !important;
 }
 
 .exec-header {
@@ -1757,38 +1770,78 @@ select.modern-select:focus {
   flex-shrink: 0;
 }
 
-/* Modales compactos */
+/* Modales compactos en recuadros organizados */
 .dialog-form {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: 0.65rem;
+}
+
+.dialog-section-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-light);
+}
+
+.dialog-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--color-border-light);
+}
+
+.dialog-section-tag {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: var(--color-accent);
+}
+
+.dialog-section-meta {
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
 }
 
 .dialog-grid-2 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.75rem;
+  gap: 0.6rem;
   align-items: start;
 }
 
 .dialog-form :deep(.field) {
   margin-bottom: 0;
-  gap: 4px;
-  font-size: 13px;
+  gap: 3px;
+  font-size: 12.5px;
+}
+
+.dialog-form :deep(.hint) {
+  font-size: 11px;
+  line-height: 1.25;
 }
 
 .dialog-form :deep(input),
 .dialog-form :deep(select) {
-  min-height: 36px;
-  padding: 6px 10px;
-  font-size: 13px;
+  min-height: 34px;
+  height: 34px;
+  padding: 4px 9px;
+  font-size: 12.5px;
+  border-radius: 6px;
   outline: none;
 }
 
 .dialog-form :deep(textarea) {
-  min-height: 76px;
-  padding: 8px 10px;
-  font-size: 13px;
+  min-height: 58px;
+  padding: 6px 9px;
+  font-size: 12.5px;
+  border-radius: 6px;
   resize: vertical;
   outline: none;
 }
