@@ -86,7 +86,7 @@ const emit = defineEmits<{ close: [] }>()
   align-self: start;
   height: 100%;
   max-height: 100dvh;
-  overflow: visible;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -100,7 +100,33 @@ const emit = defineEmits<{ close: [] }>()
 .sidebar-top {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
   min-width: 0;
+  overflow: hidden;
+}
+
+.ui-sidebar :deep(.sidenav) {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding-right: 3px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-border-medium) transparent;
+}
+
+.ui-sidebar :deep(.sidenav::-webkit-scrollbar) {
+  width: 4px;
+}
+
+.ui-sidebar :deep(.sidenav::-webkit-scrollbar-track) {
+  background: transparent;
+}
+
+.ui-sidebar :deep(.sidenav::-webkit-scrollbar-thumb) {
+  background: var(--color-border-medium);
+  border-radius: 99px;
 }
 
 .ui-sidebar :deep(.brand) {

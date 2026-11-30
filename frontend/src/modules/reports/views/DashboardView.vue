@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { problemMessage } from '../../../shared/api/problemDetails'
 import { onMounted, ref } from 'vue'
-import { UiAlert, UiBasePage, UiCard } from '../../../shared/components'
+import { UiAlert, UiBasePage, UiButton, UiCard } from '../../../shared/components'
 import { useRealtimeRefresh } from '../../../shared/composables/useRealtime'
 import { getDashboardMetrics } from '../api/reportsApi'
 import type { DashboardMetrics } from '../types/reports'
@@ -33,52 +33,62 @@ useRealtimeRefresh(
 </script>
 
 <template>
-  <UiBasePage :fluid="true">
-    <div style="margin-bottom: 1.5rem;">
-      <h1 style="font-size: 1.5rem; font-weight: 700; margin: 0;">Panel de Control de Vinculación</h1>
-      <p style="color: var(--color-text-muted, #6c757d); margin: 0.25rem 0 0;">Indicadores operativos de Servicio Social, Prácticas Profesionales y Calidad</p>
-    </div>
+  <UiBasePage :fluid="true" class="fullscreen-page">
+    <header class="exec-header">
+      <div class="exec-header__left">
+        <div class="exec-eyebrow">
+          <span class="exec-badge">INDICADORES OPERATIVOS</span>
+          <span class="exec-period">· Servicio Social, Prácticas Profesionales y Calidad</span>
+        </div>
+        <div class="title-row">
+          <h1 class="exec-title">Panel de Control de Vinculación</h1>
+          <UiButton variant="secondary" size="sm" :disabled="isLoading" @click="loadData">
+            {{ isLoading ? 'Actualizando...' : 'Actualizar' }}
+          </UiButton>
+        </div>
+      </div>
+    </header>
 
-    <UiAlert v-if="errorMessage" tone="danger" style="margin-bottom: 1rem;">{{ errorMessage }}</UiAlert>
+    <UiAlert v-if="errorMessage" tone="danger" class="compact-alert">{{ errorMessage }}</UiAlert>
 
-    <div v-if="isLoading" style="padding: 2rem; text-align: center;">Cargando indicadores...</div>
+    <div v-if="isLoading" class="loading-box">Cargando indicadores...</div>
 
-    <div v-else-if="data" style="display: flex; flex-direction: column; gap: 1.5rem;">
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;">
-        <UiCard>
-          <div style="font-size: 0.85rem; color: #6c757d; font-weight: 600;">REVISIONES PENDIENTES</div>
-          <div style="font-size: 2rem; font-weight: 700; color: #dc2626; margin: 0.5rem 0;">{{ data.pendingDocumentReviews }}</div>
-          <small>Documentos en espera de dictamen</small>
+    <div v-else-if="data" class="dashboard-content">
+      <div class="metrics-grid">
+        <UiCard class="metric-card">
+          <span class="metric-label">REVISIONES PENDIENTES</span>
+          <strong class="metric-value metric-value--danger">{{ data.pendingDocumentReviews }}</strong>
+          <small class="metric-sub">Documentos en espera de dictamen</small>
         </UiCard>
 
-        <UiCard>
-          <div style="font-size: 0.85rem; color: #6c757d; font-weight: 600;">CONVENIOS POR VENCER</div>
-          <div style="font-size: 2rem; font-weight: 700; color: #f59e0b; margin: 0.5rem 0;">{{ data.agreementsExpiringSoon }}</div>
-          <small>Próximos a vencer en &lt; 30 días</small>
+        <UiCard class="metric-card">
+          <span class="metric-label">CONVENIOS POR VENCER</span>
+          <strong class="metric-value metric-value--warning">{{ data.agreementsExpiringSoon }}</strong>
+          <small class="metric-sub">Próximos a vencer en &lt; 30 días</small>
         </UiCard>
 
-        <UiCard>
-          <div style="font-size: 0.85rem; color: #6c757d; font-weight: 600;">INCIDENCIAS PNC (ISO 9001)</div>
-          <div style="font-size: 2rem; font-weight: 700; color: #7c3aed; margin: 0.5rem 0;">{{ data.openNonConformances }}</div>
-          <small>Productos No Conformes abiertos</small>
+        <UiCard class="metric-card">
+          <span class="metric-label">INCIDENCIAS PNC (ISO 9001)</span>
+          <strong class="metric-value metric-value--purple">{{ data.openNonConformances }}</strong>
+          <small class="metric-sub">Productos No Conformes abiertos</small>
         </UiCard>
       </div>
 
-      <div class="dashboard-status-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.5rem;">
-        <UiCard title="Servicio Social por Estatus">
-          <div style="display: flex; flex-direction: column; gap: 0.5rem;">
-            <div v-for="(count, status) in data.socialService" :key="status" style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid #f3f4f6;">
-              <span style="text-transform: capitalize;">{{ status }}</span>
-              <strong>{{ count }}</strong>
+      <div class="dashboard-status-grid">
+        <UiCard title="Servicio Social por Estatus" class="status-card">
+          <div class="status-list">
+            <div v-for="(count, status) in data.socialService" :key="status" class="status-row">
+              <span class="status-name">{{ status }}</span>
+              <strong class="status-count">{{ count }}</strong>
             </div>
           </div>
         </UiCard>
 
-        <UiCard title="Prácticas Profesionales por Estatus">
-          <div style="display: flex; flex-direction: column; gap: 0.5rem;">
-            <div v-for="(count, status) in data.internships" :key="status" style="display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid #f3f4f6;">
-              <span style="text-transform: capitalize;">{{ status }}</span>
-              <strong>{{ count }}</strong>
+        <UiCard title="Prácticas Profesionales por Estatus" class="status-card">
+          <div class="status-list">
+            <div v-for="(count, status) in data.internships" :key="status" class="status-row">
+              <span class="status-name">{{ status }}</span>
+              <strong class="status-count">{{ count }}</strong>
             </div>
           </div>
         </UiCard>
@@ -88,11 +98,171 @@ useRealtimeRefresh(
 </template>
 
 <style scoped>
-@media (max-width: 640px) {
+.fullscreen-page {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 2px 2px 0 !important;
+}
+
+.exec-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+  flex-shrink: 0;
+}
+
+.exec-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.14rem;
+  flex-wrap: wrap;
+}
+
+.exec-badge {
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 0.12rem 0.48rem;
+  border-radius: 5px;
+  background: var(--color-accent-light);
+  color: var(--color-accent);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+}
+
+.exec-period {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.exec-title {
+  font-size: 1.18rem;
+  font-weight: 800;
+  margin: 0;
+  color: var(--color-text-primary);
+}
+
+.compact-alert {
+  margin-bottom: 0.6rem;
+  flex-shrink: 0;
+}
+
+.loading-box {
+  padding: 2rem;
+  text-align: center;
+  color: var(--color-text-secondary);
+}
+
+.dashboard-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+
+.metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.metric-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--color-text-secondary);
+}
+
+.metric-value {
+  font-size: 1.85rem;
+  font-weight: 800;
+  line-height: 1.15;
+}
+
+.metric-value--danger {
+  color: var(--color-danger-strong, var(--color-danger));
+}
+
+.metric-value--warning {
+  color: var(--color-warning-strong, var(--color-warning));
+}
+
+.metric-value--purple {
+  color: var(--color-purple);
+}
+
+.metric-sub {
+  font-size: 0.76rem;
+  color: var(--color-text-secondary);
+}
+
+.dashboard-status-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.status-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.status-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.45rem 0;
+  border-bottom: 1px solid var(--color-border-light);
+  font-size: 0.84rem;
+}
+
+.status-row:last-child {
+  border-bottom: none;
+}
+
+.status-name {
+  text-transform: capitalize;
+  color: var(--color-text-secondary);
+}
+
+.status-count {
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 900px) {
+  .fullscreen-page {
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 4px 0 12px !important;
+  }
+
   .dashboard-status-grid {
-    grid-template-columns: 1fr !important;
-    gap: 1rem !important;
+    grid-template-columns: 1fr;
   }
 }
 </style>
-

@@ -1053,8 +1053,11 @@ watchValidation(isObservationsModalOpen, () => observationsValidation.reset())
 .fullscreen-page {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  height: 100%;
+  max-height: 100%;
   min-height: 0;
+  overflow: hidden;
+  padding: 2px 2px 0 !important;
 }
 
 .exec-header {

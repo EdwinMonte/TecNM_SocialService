@@ -81,7 +81,7 @@ export function getSidebarNavigationForRoles(roles: string[]): NavigationItem[] 
       { label: 'Matriz Seguimiento (Excel)', to: '/reports/tracking', icon: 'tracking' },
       { label: 'Estadístico & Reporte 911', to: '/reports/stats', icon: 'stats' },
       { label: 'Producto No Conforme (PNC)', to: '/quality/pnc', icon: 'pnc' },
-      ...(isDeptHead ? [{ label: 'Bitácora de Auditoría', to: '/audit', icon: 'review' as const }] : []),
+      ...(isDeptHead ? [{ label: 'Bitácora de Auditoría', to: '/audit', icon: 'audit' as const }] : []),
     ],
   })
 
@@ -92,11 +92,11 @@ export function getSidebarNavigationForRoles(roles: string[]): NavigationItem[] 
       open: true,
       children: [
         { label: 'Empresas y dependencias', to: '/companies', icon: 'companies' },
-        ...(isDeptHead ? [{ label: 'Autoridades y logotipos', to: '/catalogs/institutional-identity', icon: 'careers' as const }] : []),
+        ...(isDeptHead ? [{ label: 'Autoridades y logotipos', to: '/catalogs/institutional-identity', icon: 'authority' as const }] : []),
         { label: 'Carreras Oficiales', to: '/catalogs/careers', icon: 'careers' },
-        { label: 'Tipos de Actividad', to: '/catalogs/activity-types', icon: 'careers' },
+        { label: 'Tipos de Actividad', to: '/catalogs/activity-types', icon: 'activities' },
         ...(isDeptHead || isSSOfficer || isPPCoord
-          ? [{ label: 'Plantillas documentales', to: '/catalogs/document-templates', icon: 'careers' as const }]
+          ? [{ label: 'Plantillas documentales', to: '/catalogs/document-templates', icon: 'templates' as const }]
           : []),
       ],
     })
