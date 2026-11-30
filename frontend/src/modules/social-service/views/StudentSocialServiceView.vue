@@ -339,14 +339,16 @@ watchValidation(isCommitmentModalOpen, () => commitmentValidation.reset())
 </script>
 
 <template>
-  <UiBasePage :fluid="true">
-    <div style="margin-bottom: 1.5rem;">
-      <h1 style="font-size: 1.5rem; font-weight: 700; margin: 0;">Mi Servicio Social</h1>
-      <p style="color: var(--color-text-muted, #6c757d); margin: 0.25rem 0 0;">
-        Descarga de formatos oficiales, carta de aceptación de la dependencia y
-        seguimiento por documentos firmados y sellados
-      </p>
-    </div>
+  <UiBasePage :fluid="true" class="student-tramite-page">
+    <header class="exec-header">
+      <div class="exec-header__left">
+        <div class="exec-eyebrow">
+          <span class="exec-badge">PORTAL DEL ALUMNO · SERVICIO SOCIAL</span>
+          <span class="exec-period">· Formatos oficiales, carta de aceptación y expediente</span>
+        </div>
+        <h1 class="exec-title">Mi Servicio Social</h1>
+      </div>
+    </header>
 
     <UiAlert v-if="errorMessage && !(applicationValidation.hasErrors.value || reportValidation.hasErrors.value || commitmentValidation.hasErrors.value)" tone="danger" style="margin-bottom: 1rem;">
       {{ errorMessage }}
@@ -362,7 +364,7 @@ watchValidation(isCommitmentModalOpen, () => commitmentValidation.reset())
     <!-- ==================================================================== -->
     <div v-else-if="!service" style="display: flex; flex-direction: column; gap: 1.5rem;">
       <UiCard :title="socialDocumentLabel('SOL')">
-        <p style="margin: 0 0 1rem; color: #4b5563; font-size: 0.92rem;">
+        <p class="intro-copy">
           Llena tus datos y adjunta tu <strong>Constancia de Vigencia de Derechos del IMSS</strong>.
           El sistema generará automáticamente tu formato oficial <strong>{{ socialDocumentLabel('SOL') }}</strong> y
           enviará tu solicitud al departamento de Vinculación. Después podrás adjuntar tu Carta de Presentación firmada.
@@ -443,7 +445,7 @@ watchValidation(isCommitmentModalOpen, () => commitmentValidation.reset())
             <textarea v-bind="controlAttrs"
               v-model="openForm.application.activitiesOutline"
               rows="3"
-              style="width: 100%; padding: 0.5rem; border: 1px solid #cbd5e1; border-radius: 6px;"
+              class="compact-textarea"
               placeholder="Describe brevemente las actividades que realizarás durante tu servicio social..."
             ></textarea>
           </UiField>
@@ -452,7 +454,7 @@ watchValidation(isCommitmentModalOpen, () => commitmentValidation.reset())
         <div class="imss-upload-banner">
           <div>
             <strong>Constancia de Vigencia de Derechos del IMSS (PDF)</strong>
-            <div style="font-size: 0.85rem; color: #4b5563;">
+            <div class="imss-status-copy">
               Estado actual:
               <UiBadge :tone="studentProfile?.hasValidImss ? 'success' : 'warning'">
                 {{
@@ -509,7 +511,7 @@ watchValidation(isCommitmentModalOpen, () => commitmentValidation.reset())
           </div>
           <div>
             <span class="label">Avance por Documentos Validados</span>
-            <strong style="font-size: 1.15rem; color: #0284c7;">
+            <strong class="metric-info metric-lg">
               {{ service.documentProgressPercentage }}%
             </strong>
           </div>
@@ -631,23 +633,95 @@ watchValidation(isCommitmentModalOpen, () => commitmentValidation.reset())
 </template>
 
 <style scoped>
+.student-tramite-page {
+  padding: 2px 2px 16px !important;
+}
+
+.exec-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.exec-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.14rem;
+  flex-wrap: wrap;
+}
+
+.exec-badge {
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 0.12rem 0.48rem;
+  border-radius: 5px;
+  background: var(--color-accent-light);
+  color: var(--color-accent);
+  border: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+}
+
+.exec-period {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+}
+
+.exec-title {
+  font-size: 1.18rem;
+  font-weight: 800;
+  margin: 0;
+  color: var(--color-text-primary);
+}
+
+.intro-copy {
+  margin: 0 0 1rem;
+  color: var(--color-text-secondary);
+  font-size: 0.88rem;
+}
+
+.imss-status-copy {
+  font-size: 0.84rem;
+  color: var(--color-text-secondary);
+}
+
+.metric-info {
+  color: var(--color-info-text, var(--color-info));
+}
+
+.metric-lg {
+  font-size: 1.15rem;
+}
+
+.compact-textarea {
+  width: 100%;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--input-border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--color-text-primary);
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 1rem;
+  gap: 0.85rem;
 }
 
 .imss-upload-banner {
-  margin-top: 1.25rem;
-  padding: 1rem;
+  margin-top: 1.1rem;
+  padding: 0.9rem 1rem;
   border-radius: 8px;
-  background: #f8fafc;
-  border: 1px dashed #0284c7;
+  background: var(--color-info-bg);
+  border: 1px dashed var(--color-info-border);
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
-  gap: 1rem;
+  gap: 0.85rem;
 }
 
 .summary-grid {
@@ -659,15 +733,15 @@ watchValidation(isCommitmentModalOpen, () => commitmentValidation.reset())
 
 .label {
   display: block;
-  font-size: 0.8rem;
-  color: #6b7280;
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
   margin-bottom: 0.2rem;
 }
 
 .templates-toolbar {
-  margin-top: 1.25rem;
-  padding-top: 1rem;
-  border-top: 1px solid #e5e7eb;
+  margin-top: 1.1rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--color-border-light);
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
@@ -685,9 +759,10 @@ watchValidation(isCommitmentModalOpen, () => commitmentValidation.reset())
   align-items: center;
   flex-wrap: wrap;
   gap: 1rem;
-  padding: 0.9rem 1rem;
-  border: 1px solid var(--color-border, #e5e7eb);
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--color-border);
   border-radius: 8px;
+  background: var(--color-bg-light);
 }
 
 .step-info {
@@ -704,8 +779,8 @@ watchValidation(isCommitmentModalOpen, () => commitmentValidation.reset())
 
 .step-hint {
   margin: 0.25rem 0 0;
-  font-size: 0.84rem;
-  color: #6b7280;
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
 }
 
 .step-actions {
@@ -719,8 +794,8 @@ watchValidation(isCommitmentModalOpen, () => commitmentValidation.reset())
   display: inline-flex;
   align-items: center;
   padding: 0.4rem 0.8rem;
-  background: #0284c7;
-  color: #fff;
+  background: var(--color-primary);
+  color: var(--color-white);
   border-radius: 6px;
   font-size: 0.82rem;
   font-weight: 600;
@@ -728,7 +803,7 @@ watchValidation(isCommitmentModalOpen, () => commitmentValidation.reset())
 }
 
 .upload-label:hover {
-  background: #0369a1;
+  background: var(--color-primary-hover);
 }
 
 @media (max-width: 640px) {

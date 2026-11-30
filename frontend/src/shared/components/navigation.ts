@@ -10,8 +10,12 @@ export type NavIconName =
   | 'tracking'
   | 'stats'
   | 'pnc'
+  | 'audit'
   | 'careers'
   | 'companies'
+  | 'authority'
+  | 'activities'
+  | 'templates'
   | 'profile'
 
 export interface NavigationLink {

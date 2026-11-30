@@ -818,7 +818,7 @@ onMounted(async () => {
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  padding: 12px 22px 10px !important;
+  padding: 2px 2px 0 !important;
 }
 
 .exec-header {

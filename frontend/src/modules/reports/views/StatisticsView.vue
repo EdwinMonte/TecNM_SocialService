@@ -589,11 +589,12 @@ useRealtimeRefresh(
         </button>
       </div>
 
-      <div v-if="isLoading" class="loading-state" role="status">
-        Calculando indicadores en tiempo real…
-      </div>
+      <div class="stats-body-scroll">
+        <div v-if="isLoading" class="loading-state" role="status">
+          Calculando indicadores en tiempo real…
+        </div>
 
-      <template v-else-if="analytics">
+        <template v-else-if="analytics">
         <!-- Tab 1: Resumen Analítico Interactivo -->
         <AnalyticsDashboardPanel
           v-if="activeTab === 'analitico'"
@@ -689,7 +690,8 @@ useRealtimeRefresh(
           :rep911="rep911"
           :tramite-type="officialTramiteType"
         />
-      </template>
+        </template>
+      </div>
     </UiCard>
   </UiBasePage>
 </template>
@@ -698,8 +700,12 @@ useRealtimeRefresh(
 .analytics-page {
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  padding: 14px 22px 24px !important;
+  gap: 0.65rem;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 2px 2px 0 !important;
 }
 
 .exec-header {
@@ -756,21 +762,32 @@ useRealtimeRefresh(
 }
 
 .stats-shell {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 0.85rem;
-  padding: 14px 16px !important;
+  gap: 0.65rem;
+  padding: 10px 14px !important;
+}
+
+.stats-body-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 .filters-row {
   display: flex;
-  gap: 0.65rem;
+  gap: 0.55rem;
   flex-wrap: wrap;
   align-items: flex-end;
-  padding: 0.6rem 0.75rem;
+  padding: 0.5rem 0.65rem;
   border-radius: 8px;
   background: var(--surface-toolbar);
   border: 1px solid var(--color-border);
+  flex-shrink: 0;
 }
 
 .filters-row--secondary {
@@ -995,7 +1012,15 @@ select.modern-select {
 
 @media (max-width: 900px) {
   .analytics-page {
-    padding: 12px !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 4px 0 12px !important;
+  }
+
+  .stats-shell,
+  .stats-body-scroll {
+    overflow: visible;
   }
 
   .filter-group--right {

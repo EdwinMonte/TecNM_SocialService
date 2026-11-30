@@ -169,6 +169,30 @@ const quickConnectors = computed<QuickConnector[]>(() => [
     to: '/catalogs/careers',
     visible: true,
   },
+  {
+    label: 'Tipos Actividad',
+    sub: 'Catálogo operativo',
+    to: '/catalogs/activity-types',
+    visible: true,
+  },
+  {
+    label: 'Plantillas PDF',
+    sub: 'Versiones oficiales',
+    to: '/catalogs/document-templates',
+    visible: hasRole('department_head', 'social_service_officer', 'internship_coordinator'),
+  },
+  {
+    label: 'Autoridades',
+    sub: 'Firmantes y logos',
+    to: '/catalogs/institutional-identity',
+    visible: hasRole('department_head'),
+  },
+  {
+    label: 'Auditoría',
+    sub: 'Bitácora inmutable',
+    to: '/audit',
+    visible: hasRole('department_head'),
+  },
 ].filter((item) => item.visible))
 
 const statusLabels: Record<string, string> = {
@@ -708,7 +732,15 @@ useRealtimeRefresh(
                     <div class="item-sub">
                       <span>{{ ss.companyName }}</span>
                       <span>·</span>
-                      <strong>Avance: {{ ss.documentProgressPercentage }}%</strong>
+                      <span class="mini-progress-inline">
+                        <span class="mini-progress-track">
+                          <span
+                            class="mini-progress-fill mini-progress-fill--ss"
+                            :style="{ width: `${ss.documentProgressPercentage}%` }"
+                          />
+                        </span>
+                        <strong>{{ ss.documentProgressPercentage }}%</strong>
+                      </span>
                     </div>
                   </div>
                   <div class="row-right-actions">
@@ -741,7 +773,15 @@ useRealtimeRefresh(
                     <div class="item-sub">
                       <span>{{ pp.companyName || 'Carta Presentación solicitada' }}</span>
                       <span>·</span>
-                      <strong>Avance: {{ pp.documentProgressPercentage }}%</strong>
+                      <span class="mini-progress-inline">
+                        <span class="mini-progress-track">
+                          <span
+                            class="mini-progress-fill mini-progress-fill--pp"
+                            :style="{ width: `${pp.documentProgressPercentage}%` }"
+                          />
+                        </span>
+                        <strong>{{ pp.documentProgressPercentage }}%</strong>
+                      </span>
                     </div>
                   </div>
                   <div class="row-right-actions">
@@ -781,7 +821,7 @@ useRealtimeRefresh(
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  padding: 12px 22px 10px !important;
+  padding: 2px 2px 0 !important;
 }
 
 .exec-header {
@@ -949,7 +989,7 @@ useRealtimeRefresh(
 
 .connectors-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
   gap: 0.45rem;
   flex-shrink: 0;
 }
@@ -958,20 +998,23 @@ useRealtimeRefresh(
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.4rem;
-  padding: 0.45rem 0.65rem;
+  gap: 0.45rem;
+  padding: 0.46rem 0.68rem;
   border-radius: 8px;
   border: 1px solid var(--color-border);
+  border-left: 3px solid color-mix(in srgb, var(--color-primary) 55%, var(--color-border));
   background: var(--color-surface-white);
   color: var(--color-text-primary);
   text-align: left;
   cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 120ms ease;
 }
 
 .connector-chip:hover {
   background: var(--secondary-hover);
   border-color: var(--color-accent);
+  border-left-color: var(--color-accent);
+  transform: translateY(-1px);
 }
 
 .connector-chip__text {
@@ -1152,6 +1195,35 @@ useRealtimeRefresh(
 
 .doc-file {
   overflow-wrap: anywhere;
+}
+
+.mini-progress-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.mini-progress-track {
+  display: inline-block;
+  width: 54px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--color-border);
+  overflow: hidden;
+}
+
+.mini-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 99px;
+}
+
+.mini-progress-fill--ss {
+  background: var(--color-primary);
+}
+
+.mini-progress-fill--pp {
+  background: var(--color-success-strong, var(--color-success));
 }
 
 .row-right-actions {

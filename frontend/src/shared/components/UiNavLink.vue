@@ -80,6 +80,23 @@ const active = computed(() => {
           <path d="M12 9v4" />
           <path d="M12 17h.01" />
         </svg>
+        <svg v-else-if="item.icon === 'audit'" viewBox="0 0 24 24">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+          <path d="m9 12 2 2 4-4" />
+        </svg>
+        <svg v-else-if="item.icon === 'authority'" viewBox="0 0 24 24">
+          <circle cx="12" cy="8.5" r="5" />
+          <path d="M8.5 13.5 7 21l5-2.5L17 21l-1.5-7.5" />
+        </svg>
+        <svg v-else-if="item.icon === 'activities'" viewBox="0 0 24 24">
+          <path d="M12 2H2v10l9.29 9.29a1 1 0 0 0 1.41 0l6.59-6.59a1 1 0 0 0 0-1.41Z" />
+          <path d="M7 7h.01" />
+        </svg>
+        <svg v-else-if="item.icon === 'templates'" viewBox="0 0 24 24">
+          <rect x="3" y="3" width="18" height="18" rx="2" />
+          <path d="M3 9h18" />
+          <path d="M9 21V9" />
+        </svg>
         <svg v-else viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="3" />
           <path d="M3 12h6m6 0h6" />
