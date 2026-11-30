@@ -84,3 +84,12 @@ export interface CareerFilterParams {
   isActive?: boolean | null
   sort?: string
 }
+
+export interface ActivityTypeFilterParams {
+  page?: number
+  pageSize?: number
+  search?: string
+  appliesTo?: string
+  isActive?: boolean | null
+  sort?: string
+}
