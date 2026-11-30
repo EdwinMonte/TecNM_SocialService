@@ -3,9 +3,9 @@
 Implementación backend del contrato canónico [`docs/specs/integration-api.spec.md`](../../../../docs/specs/integration-api.spec.md).
 
 ## Responsabilidades
-- `IntegrationController`: Thin controller bajo `api/v1/institutional`, agrupado en OpenAPI como `v1-institutional`, protegido con `[Authorize(Policy = "InstitutionalRead")]`.
-- `IntegrationService`: Consultas EF Core asíncronas `AsNoTracking()` exclusivamente de lectura, filtrando `DeletedAt == null`. Cero SQL crudo.
-- `IntegrationDTOs`: Contratos públicos de solo lectura sin exposición de entidades EF ni PII sensible.
+- `IntegrationController`: Thin controller bajo `api/v1/institutional`, agrupado en OpenAPI como `v1-institutional`. Endpoints `GET` protegidos con `[Authorize(Policy = "InstitutionalRead")]` (`sspp.read`); endpoints `POST` de conciliación protegidos con `[Authorize(Policy = "InstitutionalReconcile")]` (`sspp.reconcile`).
+- `IntegrationService`: Consultas EF Core asíncronas `AsNoTracking()` para lectura, y transacciones EF Core explícitas con verificación de idempotencia (`distributed_transaction_logs`) para conciliación multibase. Cero SQL crudo.
+- `IntegrationDTOs`: Contratos públicos correlacionados por llaves foráneas lógicas (`controlNumber`, `curp`, `companyRfc`, `releasedByEmail`, `actorEmail`, `periodCode`, `careerCode`) sin exposición de entidades EF ni PII sensible.
 
 ## Reglas de negocio
 1. **Selección de trámite por estudiante (`accreditation`):**

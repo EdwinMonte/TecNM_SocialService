@@ -9,6 +9,7 @@ public interface ICurrentUser
 {
     long? Id { get; }
     string? Username { get; }
+    string? Email => null;
     bool IsAuthenticated { get; }
     IReadOnlyList<string> Roles { get; }
     bool IsInRole(string role);
@@ -34,6 +35,16 @@ public sealed class CurrentUser(IHttpContextAccessor httpContextAccessor) : ICur
         {
             var user = httpContextAccessor.HttpContext?.User;
             return user?.FindFirst("username")?.Value ?? user?.Identity?.Name;
+        }
+    }
+
+    public string? Email
+    {
+        get
+        {
+            var user = httpContextAccessor.HttpContext?.User;
+            return user?.FindFirst(JwtRegisteredClaimNames.Email)?.Value
+                   ?? user?.FindFirst(ClaimTypes.Email)?.Value;
         }
     }
 

@@ -283,6 +283,7 @@ if (Directory.Exists(fonts))
 else Console.WriteLine("PDF rendering checks skipped: set DOCUMENT_TEST_FONTS to authorized Arial/Century Gothic fonts.");
 await AccountMigrationChecks.RunAsync();
 await RoleUnificationMigrationChecks.RunAsync();
+await InstitutionalIdentifiersChecks.RunAsync();
 await LinkageDatabaseChecks.RunAsync();
 await DatabaseChecks.RunAsync();
 await HttpChecks.RunAsync();

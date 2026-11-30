@@ -1,4 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using TecNM.Api.Core.Domain;
+using TecNM.Api.Core.Entities;
 using TecNM.Api.Core.Exceptions;
 using TecNM.Api.Core.Http;
 using TecNM.Api.Data;
@@ -27,7 +30,7 @@ public sealed class IntegrationService(TecNMDbContext db, TimeProvider timeProvi
         string controlNumber,
         CancellationToken cancellationToken = default)
     {
-        var normalized = (controlNumber ?? string.Empty).Trim().ToUpperInvariant();
+        var normalized = InstitutionalIdentifiers.NormalizeControlNumber(controlNumber);
         if (string.IsNullOrEmpty(normalized))
         {
             throw new AppException(
@@ -44,6 +47,7 @@ public sealed class IntegrationService(TecNMDbContext db, TimeProvider timeProvi
             {
                 s.Id,
                 s.ControlNumber,
+                s.Curp,
                 s.FirstSurname,
                 s.SecondSurname,
                 s.FirstName,
@@ -62,19 +66,19 @@ public sealed class IntegrationService(TecNMDbContext db, TimeProvider timeProvi
                 $"No se encontró un estudiante con número de control '{normalized}'.");
         }
 
-        var socialService = await db.SocialServices
+        var socialServiceRow = await db.SocialServices
             .AsNoTracking()
             .Where(ss => ss.DeletedAt == null && ss.StudentId == student.Id)
             .OrderByDescending(ss => ss.Status == "released")
             .ThenByDescending(ss => ss.ReleasedAt)
             .ThenByDescending(ss => ss.CreatedAt)
             .ThenByDescending(ss => ss.Id)
-            .Select(ss => new SocialServiceAccreditationSummary(
+            .Select(ss => new
+            {
                 ss.Id,
-                ss.Period != null ? ss.Period.Code : string.Empty,
-                ss.Period != null ? ss.Period.Name : string.Empty,
+                PeriodCode = ss.Period != null ? ss.Period.Code : string.Empty,
+                PeriodName = ss.Period != null ? ss.Period.Name : string.Empty,
                 ss.Status,
-                ss.Status == "released",
                 ss.AccumulatedHours,
                 ss.RequiredHours,
                 ss.StartDate,
@@ -85,22 +89,53 @@ public sealed class IntegrationService(TecNMDbContext db, TimeProvider timeProvi
                 ss.FinalScore,
                 ss.SchoolServicesActSent,
                 ss.SchoolServicesActFolio,
-                ss.Company != null ? ss.Company.Name : string.Empty))
+                CompanyName = ss.Company != null ? ss.Company.Name : string.Empty,
+                CompanyRfc = ss.Company != null ? ss.Company.Rfc : null,
+                ss.UpdatedBy
+            })
             .FirstOrDefaultAsync(cancellationToken);
 
-        var internship = await db.Internships
+        SocialServiceAccreditationSummary? socialService = null;
+        if (socialServiceRow is not null)
+        {
+            var releasedByEmail = socialServiceRow.Status == "released"
+                ? await ResolveReleasedByEmailAsync("social_service", socialServiceRow.Id, socialServiceRow.UpdatedBy, cancellationToken)
+                : null;
+
+            socialService = new SocialServiceAccreditationSummary(
+                socialServiceRow.Id,
+                socialServiceRow.PeriodCode,
+                socialServiceRow.PeriodName,
+                socialServiceRow.Status,
+                socialServiceRow.Status == "released",
+                socialServiceRow.AccumulatedHours,
+                socialServiceRow.RequiredHours,
+                socialServiceRow.StartDate,
+                socialServiceRow.EndDate,
+                socialServiceRow.ReleaseCertificateFolio,
+                socialServiceRow.ReleasedAt,
+                socialServiceRow.FinalGradeLevel,
+                socialServiceRow.FinalScore,
+                socialServiceRow.SchoolServicesActSent,
+                socialServiceRow.SchoolServicesActFolio,
+                socialServiceRow.CompanyName,
+                socialServiceRow.CompanyRfc,
+                releasedByEmail);
+        }
+
+        var internshipRow = await db.Internships
             .AsNoTracking()
             .Where(i => i.DeletedAt == null && i.StudentId == student.Id)
             .OrderByDescending(i => i.Status == "released")
             .ThenByDescending(i => i.ReleasedAt)
             .ThenByDescending(i => i.CreatedAt)
             .ThenByDescending(i => i.Id)
-            .Select(i => new InternshipAccreditationSummary(
+            .Select(i => new
+            {
                 i.Id,
-                i.Period != null ? i.Period.Code : string.Empty,
-                i.Period != null ? i.Period.Name : string.Empty,
+                PeriodCode = i.Period != null ? i.Period.Code : string.Empty,
+                PeriodName = i.Period != null ? i.Period.Name : string.Empty,
                 i.Status,
-                i.Status == "released",
                 i.CompletedHours,
                 i.RequiredHours,
                 i.CreditsAwarded,
@@ -111,11 +146,43 @@ public sealed class IntegrationService(TecNMDbContext db, TimeProvider timeProvi
                 i.ReleasedAt,
                 i.SchoolServicesActSent,
                 i.SchoolServicesActFolio,
-                i.Company != null ? i.Company.Name : null))
+                CompanyName = i.Company != null ? i.Company.Name : null,
+                CompanyRfc = i.Company != null ? i.Company.Rfc : null,
+                i.UpdatedBy
+            })
             .FirstOrDefaultAsync(cancellationToken);
+
+        InternshipAccreditationSummary? internship = null;
+        if (internshipRow is not null)
+        {
+            var releasedByEmail = internshipRow.Status == "released"
+                ? await ResolveReleasedByEmailAsync("internship", internshipRow.Id, internshipRow.UpdatedBy, cancellationToken)
+                : null;
+
+            internship = new InternshipAccreditationSummary(
+                internshipRow.Id,
+                internshipRow.PeriodCode,
+                internshipRow.PeriodName,
+                internshipRow.Status,
+                internshipRow.Status == "released",
+                internshipRow.CompletedHours,
+                internshipRow.RequiredHours,
+                internshipRow.CreditsAwarded,
+                internshipRow.StartDate,
+                internshipRow.EndDate,
+                internshipRow.ReleaseCertificateFolio,
+                internshipRow.ReleaseDate,
+                internshipRow.ReleasedAt,
+                internshipRow.SchoolServicesActSent,
+                internshipRow.SchoolServicesActFolio,
+                internshipRow.CompanyName,
+                internshipRow.CompanyRfc,
+                releasedByEmail);
+        }
 
         return new StudentAccreditationResponse(
             student.ControlNumber,
+            student.Curp,
             FormatFullName(student.FirstSurname, student.SecondSurname, student.FirstName),
             student.CareerCode,
             student.CareerName,
@@ -211,14 +278,21 @@ public sealed class IntegrationService(TecNMDbContext db, TimeProvider timeProvi
                     PeriodCode = ss.Period!.Code,
                     PeriodName = ss.Period.Name,
                     CompanyName = ss.Company != null ? ss.Company.Name : null,
+                    CompanyRfc = ss.Company != null ? ss.Company.Rfc : null,
                     ss.ReleaseCertificateFolio,
                     ss.ReleasedAt,
                     ss.SchoolServicesActSent,
                     ss.SchoolServicesActFolio,
                     ss.FinalGradeLevel,
-                    ss.FinalScore
+                    ss.FinalScore,
+                    ss.UpdatedBy
                 })
                 .ToListAsync(cancellationToken);
+
+            var ssReleasedByMap = await ResolveReleasedByEmailsBatchAsync(
+                "social_service",
+                ssRows.Select(r => (r.Id, r.UpdatedBy)).ToList(),
+                cancellationToken);
 
             items.AddRange(ssRows.Select(r => new InstitutionalReleaseItem(
                 "social_service",
@@ -230,13 +304,15 @@ public sealed class IntegrationService(TecNMDbContext db, TimeProvider timeProvi
                 r.PeriodCode,
                 r.PeriodName,
                 r.CompanyName,
+                r.CompanyRfc,
                 r.ReleaseCertificateFolio,
                 r.ReleasedAt,
                 r.SchoolServicesActSent,
                 r.SchoolServicesActFolio,
                 null,
                 r.FinalGradeLevel,
-                r.FinalScore)));
+                r.FinalScore,
+                ssReleasedByMap.GetValueOrDefault(r.Id))));
         }
 
         if (normalizedType is null or "internship")
@@ -286,13 +362,20 @@ public sealed class IntegrationService(TecNMDbContext db, TimeProvider timeProvi
                     PeriodCode = i.Period!.Code,
                     PeriodName = i.Period.Name,
                     CompanyName = i.Company != null ? i.Company.Name : null,
+                    CompanyRfc = i.Company != null ? i.Company.Rfc : null,
                     i.ReleaseCertificateFolio,
                     i.ReleasedAt,
                     i.SchoolServicesActSent,
                     i.SchoolServicesActFolio,
-                    i.CreditsAwarded
+                    i.CreditsAwarded,
+                    i.UpdatedBy
                 })
                 .ToListAsync(cancellationToken);
+
+            var intReleasedByMap = await ResolveReleasedByEmailsBatchAsync(
+                "internship",
+                intRows.Select(r => (r.Id, r.UpdatedBy)).ToList(),
+                cancellationToken);
 
             items.AddRange(intRows.Select(r => new InstitutionalReleaseItem(
                 "internship",
@@ -304,13 +387,15 @@ public sealed class IntegrationService(TecNMDbContext db, TimeProvider timeProvi
                 r.PeriodCode,
                 r.PeriodName,
                 r.CompanyName,
+                r.CompanyRfc,
                 r.ReleaseCertificateFolio,
                 r.ReleasedAt,
                 r.SchoolServicesActSent,
                 r.SchoolServicesActFolio,
                 r.CreditsAwarded,
                 null,
-                null)));
+                null,
+                intReleasedByMap.GetValueOrDefault(r.Id))));
         }
 
         var ordered = items
@@ -531,6 +616,476 @@ public sealed class IntegrationService(TecNMDbContext db, TimeProvider timeProvi
                 p.EndDate,
                 p.IsActive))
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<InstitutionalAuthorityItem>> GetAuthoritiesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        return await db.InstitutionalAuthorities
+            .AsNoTracking()
+            .Where(a => a.DeletedAt == null && a.IsActive)
+            .OrderBy(a => a.RoleKey)
+            .ThenBy(a => a.FullName)
+            .Select(a => new InstitutionalAuthorityItem(
+                a.RoleKey,
+                a.Title,
+                a.FullName,
+                a.Position,
+                a.Email,
+                a.SignatureInitials))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<DistributedTransactionItem>> GetTransactionsByCorrelationIdAsync(
+        string correlationId,
+        CancellationToken cancellationToken = default)
+    {
+        var normalized = (correlationId ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(normalized) || normalized.Length > 64)
+        {
+            throw new AppException(
+                StatusCodes.Status400BadRequest,
+                "integration.invalid_filter",
+                "El parámetro 'correlationId' es obligatorio y no debe exceder 64 caracteres.",
+                "Parámetro inválido");
+        }
+
+        var rows = await db.DistributedTransactionLogs
+            .AsNoTracking()
+            .Where(t => t.DeletedAt == null && t.CorrelationId == normalized)
+            .OrderBy(t => t.CreatedAt)
+            .ThenBy(t => t.Id)
+            .Select(t => new DistributedTransactionItem(
+                t.Id,
+                t.CorrelationId,
+                t.IdempotencyKey,
+                t.SourceSystem,
+                t.OperationType,
+                t.SubjectIdentifierType,
+                t.SubjectIdentifier,
+                t.ActorEmail,
+                t.TramiteType,
+                t.TramiteId,
+                t.ExternalReference,
+                t.Status,
+                t.CreatedAt))
+            .ToListAsync(cancellationToken);
+
+        if (rows.Count == 0)
+        {
+            throw new NotFoundException(
+                "integration.transaction_not_found",
+                $"No se encontraron transacciones distribuidas para el correlationId '{normalized}'.");
+        }
+
+        return rows;
+    }
+
+    public async Task<SchoolServicesActAckResponse> AcknowledgeSchoolServicesActAsync(
+        string sourceSystem,
+        string? idempotencyKey,
+        string? correlationId,
+        SchoolServicesActAckRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var normIdempotencyKey = (idempotencyKey ?? string.Empty).Trim();
+        if (string.IsNullOrEmpty(normIdempotencyKey) || normIdempotencyKey.Length > 128)
+        {
+            throw new AppException(
+                StatusCodes.Status400BadRequest,
+                "integration.missing_idempotency_key",
+                "El encabezado 'Idempotency-Key' es obligatorio (1 a 128 caracteres).",
+                "Idempotencia requerida");
+        }
+
+        var normCorrelationId = string.IsNullOrWhiteSpace(correlationId)
+            ? Guid.NewGuid().ToString("N")
+            : correlationId.Trim();
+        if (normCorrelationId.Length > 64)
+        {
+            throw new AppException(
+                StatusCodes.Status400BadRequest,
+                "integration.invalid_filter",
+                "El encabezado 'X-Correlation-Id' no debe exceder 64 caracteres.",
+                "Parámetro inválido");
+        }
+
+        var normControl = InstitutionalIdentifiers.NormalizeControlNumber(request.ControlNumber);
+        if (string.IsNullOrEmpty(normControl) || normControl.Length > 32)
+        {
+            throw new AppException(
+                StatusCodes.Status400BadRequest,
+                "integration.invalid_filter",
+                "El campo 'controlNumber' es obligatorio (máx. 32 caracteres).",
+                "Parámetro inválido");
+        }
+
+        var normType = (request.TramiteType ?? string.Empty).Trim().ToLowerInvariant();
+        if (!ValidTramiteTypes.Contains(normType))
+        {
+            throw new AppException(
+                StatusCodes.Status400BadRequest,
+                "integration.invalid_filter",
+                "El campo 'tramiteType' debe ser 'social_service' o 'internship'.",
+                "Parámetro inválido");
+        }
+
+        var normReleaseFolio = InstitutionalIdentifiers.NormalizeOptionalUpper(request.ReleaseCertificateFolio);
+        if (normReleaseFolio is { Length: > 64 })
+        {
+            throw new AppException(
+                StatusCodes.Status400BadRequest,
+                "integration.invalid_filter",
+                "El campo 'releaseCertificateFolio' no debe exceder 64 caracteres.",
+                "Parámetro inválido");
+        }
+
+        var normActFolio = string.IsNullOrWhiteSpace(request.SchoolServicesActFolio)
+            ? null
+            : request.SchoolServicesActFolio.Trim();
+        if (normActFolio is { Length: > 64 })
+        {
+            throw new AppException(
+                StatusCodes.Status400BadRequest,
+                "integration.invalid_filter",
+                "El campo 'schoolServicesActFolio' no debe exceder 64 caracteres.",
+                "Parámetro inválido");
+        }
+
+        var normActorEmail = InstitutionalIdentifiers.NormalizeInstitutionalEmail(request.ActorEmail);
+        if (normActorEmail is not null && !InstitutionalIdentifiers.IsValidEmail(normActorEmail))
+        {
+            throw new AppException(
+                StatusCodes.Status400BadRequest,
+                "integration.invalid_filter",
+                "El campo 'actorEmail' debe ser un correo institucional válido.",
+                "Parámetro inválido");
+        }
+
+        var normExternalRef = string.IsNullOrWhiteSpace(request.ExternalReference)
+            ? null
+            : request.ExternalReference.Trim();
+        if (normExternalRef is { Length: > 128 })
+        {
+            throw new AppException(
+                StatusCodes.Status400BadRequest,
+                "integration.invalid_filter",
+                "El campo 'externalReference' no debe exceder 128 caracteres.",
+                "Parámetro inválido");
+        }
+
+        var normSourceSystem = string.IsNullOrWhiteSpace(sourceSystem) ? "unknown" : sourceSystem.Trim();
+        if (normSourceSystem.Length > 64)
+        {
+            normSourceSystem = normSourceSystem[..64];
+        }
+
+        var payloadHash = InstitutionalIdentifiers.ComputePayloadHash(
+            "school_services_act_ack",
+            normControl,
+            normType,
+            normReleaseFolio,
+            normActFolio,
+            normActorEmail,
+            normExternalRef);
+
+        var existing = await db.DistributedTransactionLogs
+            .AsNoTracking()
+            .SingleOrDefaultAsync(
+                t => t.DeletedAt == null && t.SourceSystem == normSourceSystem && t.IdempotencyKey == normIdempotencyKey,
+                cancellationToken);
+
+        if (existing is not null)
+        {
+            return await BuildReplayResponseAsync(existing, payloadHash, cancellationToken);
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        var student = await db.Students
+            .AsNoTracking()
+            .Where(s => s.DeletedAt == null && s.ControlNumber.ToUpper() == normControl)
+            .Select(s => new { s.Id, s.ControlNumber })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (student is null)
+        {
+            throw new NotFoundException(
+                "integration.student_not_found",
+                $"No se encontró un estudiante con número de control '{normControl}'.");
+        }
+
+        var now = timeProvider.GetUtcNow();
+        long tramiteId;
+        bool actSent;
+        string? actFolio;
+        DateTimeOffset? actSentAt;
+
+        if (normType == "social_service")
+        {
+            var releasedList = await db.SocialServices
+                .Where(ss => ss.DeletedAt == null && ss.StudentId == student.Id && ss.Status == "released")
+                .OrderByDescending(ss => ss.ReleasedAt)
+                .ThenByDescending(ss => ss.Id)
+                .ToListAsync(cancellationToken);
+
+            if (releasedList.Count == 0)
+            {
+                throw new NotFoundException(
+                    "integration.released_tramite_not_found",
+                    $"El estudiante '{student.ControlNumber}' no cuenta con un trámite liberado de Servicio Social.");
+            }
+
+            var target = normReleaseFolio is null
+                ? releasedList[0]
+                : releasedList.FirstOrDefault(ss => string.Equals(
+                    InstitutionalIdentifiers.NormalizeOptionalUpper(ss.ReleaseCertificateFolio),
+                    normReleaseFolio,
+                    StringComparison.Ordinal));
+
+            if (target is null)
+            {
+                throw new ConflictException(
+                    "integration.folio_mismatch",
+                    $"El folio de constancia '{normReleaseFolio}' no coincide con el trámite liberado de Servicio Social del estudiante '{student.ControlNumber}'.");
+            }
+
+            target.SchoolServicesActSent = true;
+            target.SchoolServicesActSentAt ??= now;
+            if (normActFolio is not null && string.IsNullOrWhiteSpace(target.SchoolServicesActFolio))
+            {
+                target.SchoolServicesActFolio = normActFolio;
+            }
+
+            tramiteId = target.Id;
+            actSent = target.SchoolServicesActSent;
+            actFolio = target.SchoolServicesActFolio;
+            actSentAt = target.SchoolServicesActSentAt;
+        }
+        else
+        {
+            var releasedList = await db.Internships
+                .Where(i => i.DeletedAt == null && i.StudentId == student.Id && i.Status == "released")
+                .OrderByDescending(i => i.ReleasedAt)
+                .ThenByDescending(i => i.Id)
+                .ToListAsync(cancellationToken);
+
+            if (releasedList.Count == 0)
+            {
+                throw new NotFoundException(
+                    "integration.released_tramite_not_found",
+                    $"El estudiante '{student.ControlNumber}' no cuenta con un trámite liberado de Prácticas Profesionales.");
+            }
+
+            var target = normReleaseFolio is null
+                ? releasedList[0]
+                : releasedList.FirstOrDefault(i => string.Equals(
+                    InstitutionalIdentifiers.NormalizeOptionalUpper(i.ReleaseCertificateFolio),
+                    normReleaseFolio,
+                    StringComparison.Ordinal));
+
+            if (target is null)
+            {
+                throw new ConflictException(
+                    "integration.folio_mismatch",
+                    $"El folio de constancia '{normReleaseFolio}' no coincide con el trámite liberado de Prácticas Profesionales del estudiante '{student.ControlNumber}'.");
+            }
+
+            target.SchoolServicesActSent = true;
+            target.SchoolServicesActSentAt ??= now;
+            if (normActFolio is not null && string.IsNullOrWhiteSpace(target.SchoolServicesActFolio))
+            {
+                target.SchoolServicesActFolio = normActFolio;
+            }
+
+            tramiteId = target.Id;
+            actSent = target.SchoolServicesActSent;
+            actFolio = target.SchoolServicesActFolio;
+            actSentAt = target.SchoolServicesActSentAt;
+        }
+
+        var log = new DistributedTransactionLog
+        {
+            CorrelationId = normCorrelationId,
+            IdempotencyKey = normIdempotencyKey,
+            SourceSystem = normSourceSystem,
+            OperationType = "school_services_act_ack",
+            SubjectIdentifierType = InstitutionalIdentifiers.SubjectControlNumber,
+            SubjectIdentifier = student.ControlNumber,
+            ActorEmail = normActorEmail,
+            TramiteType = normType,
+            TramiteId = tramiteId,
+            ExternalReference = normExternalRef,
+            Status = "applied",
+            PayloadHash = payloadHash,
+            ResultSummary = $"act_sent={actSent};folio={actFolio ?? string.Empty}"
+        };
+
+        db.DistributedTransactionLogs.Add(log);
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+            { SqlState: PostgresErrorCodes.UniqueViolation, ConstraintName: "uq_distributed_tx__source_idempotency" })
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            var concurrent = await db.DistributedTransactionLogs
+                .AsNoTracking()
+                .SingleAsync(
+                    t => t.DeletedAt == null && t.SourceSystem == normSourceSystem && t.IdempotencyKey == normIdempotencyKey,
+                    cancellationToken);
+            return await BuildReplayResponseAsync(concurrent, payloadHash, cancellationToken);
+        }
+
+        return new SchoolServicesActAckResponse(
+            log.Id,
+            log.CorrelationId,
+            log.IdempotencyKey,
+            Replayed: false,
+            student.ControlNumber,
+            normType,
+            tramiteId,
+            actSent,
+            actFolio,
+            actSentAt,
+            log.ExternalReference,
+            log.Status,
+            log.CreatedAt);
+    }
+
+    private async Task<SchoolServicesActAckResponse> BuildReplayResponseAsync(
+        DistributedTransactionLog existing,
+        string payloadHash,
+        CancellationToken cancellationToken)
+    {
+        if (!string.Equals(existing.PayloadHash, payloadHash, StringComparison.Ordinal))
+        {
+            throw new ConflictException(
+                "integration.idempotency_conflict",
+                $"La llave de idempotencia '{existing.IdempotencyKey}' ya fue utilizada con un payload diferente.");
+        }
+
+        bool actSent = true;
+        string? actFolio = null;
+        DateTimeOffset? actSentAt = null;
+
+        if (existing.TramiteType == "social_service" && existing.TramiteId.HasValue)
+        {
+            var ss = await db.SocialServices
+                .AsNoTracking()
+                .Where(x => x.Id == existing.TramiteId.Value)
+                .Select(x => new { x.SchoolServicesActSent, x.SchoolServicesActFolio, x.SchoolServicesActSentAt })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (ss is not null)
+            {
+                actSent = ss.SchoolServicesActSent;
+                actFolio = ss.SchoolServicesActFolio;
+                actSentAt = ss.SchoolServicesActSentAt;
+            }
+        }
+        else if (existing.TramiteType == "internship" && existing.TramiteId.HasValue)
+        {
+            var intern = await db.Internships
+                .AsNoTracking()
+                .Where(x => x.Id == existing.TramiteId.Value)
+                .Select(x => new { x.SchoolServicesActSent, x.SchoolServicesActFolio, x.SchoolServicesActSentAt })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (intern is not null)
+            {
+                actSent = intern.SchoolServicesActSent;
+                actFolio = intern.SchoolServicesActFolio;
+                actSentAt = intern.SchoolServicesActSentAt;
+            }
+        }
+
+        return new SchoolServicesActAckResponse(
+            existing.Id,
+            existing.CorrelationId,
+            existing.IdempotencyKey,
+            Replayed: true,
+            existing.SubjectIdentifier,
+            existing.TramiteType ?? string.Empty,
+            existing.TramiteId ?? 0,
+            actSent,
+            actFolio,
+            actSentAt,
+            existing.ExternalReference,
+            existing.Status,
+            existing.CreatedAt);
+    }
+
+    private async Task<string?> ResolveReleasedByEmailAsync(
+        string tramiteType,
+        long tramiteId,
+        long? fallbackUpdatedBy,
+        CancellationToken cancellationToken)
+    {
+        var map = await ResolveReleasedByEmailsBatchAsync(tramiteType, [(tramiteId, fallbackUpdatedBy)], cancellationToken);
+        return map.GetValueOrDefault(tramiteId);
+    }
+
+    private async Task<Dictionary<long, string?>> ResolveReleasedByEmailsBatchAsync(
+        string tramiteType,
+        IReadOnlyList<(long TramiteId, long? FallbackUpdatedBy)> entries,
+        CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<long, string?>();
+        if (entries.Count == 0)
+        {
+            return result;
+        }
+
+        var tramiteIds = entries.Select(e => e.TramiteId).Distinct().ToList();
+        var logRows = await db.TramiteStatusLogs
+            .AsNoTracking()
+            .Where(l => l.DeletedAt == null
+                && l.TramiteType == tramiteType
+                && tramiteIds.Contains(l.TramiteId)
+                && l.NewStatus == "released")
+            .OrderByDescending(l => l.CreatedAt)
+            .ThenByDescending(l => l.Id)
+            .Select(l => new
+            {
+                l.TramiteId,
+                Email = l.ActorEmail ?? (l.ChangedByUser != null ? l.ChangedByUser.Email : null)
+            })
+            .ToListAsync(cancellationToken);
+
+        foreach (var row in logRows)
+        {
+            if (!result.ContainsKey(row.TramiteId) && !string.IsNullOrWhiteSpace(row.Email))
+            {
+                result[row.TramiteId] = InstitutionalIdentifiers.NormalizeInstitutionalEmail(row.Email);
+            }
+        }
+
+        var missingUserIds = entries
+            .Where(e => !result.ContainsKey(e.TramiteId) && e.FallbackUpdatedBy.HasValue)
+            .Select(e => e.FallbackUpdatedBy!.Value)
+            .Distinct()
+            .ToList();
+
+        if (missingUserIds.Count > 0)
+        {
+            var userEmails = await db.Users
+                .AsNoTracking()
+                .Where(u => missingUserIds.Contains(u.Id))
+                .ToDictionaryAsync(u => u.Id, u => InstitutionalIdentifiers.NormalizeInstitutionalEmail(u.Email), cancellationToken);
+
+            foreach (var entry in entries)
+            {
+                if (!result.ContainsKey(entry.TramiteId) && entry.FallbackUpdatedBy.HasValue
+                    && userEmails.TryGetValue(entry.FallbackUpdatedBy.Value, out var email))
+                {
+                    result[entry.TramiteId] = email;
+                }
+            }
+        }
+
+        return result;
     }
 
     private sealed record StatusCareerRow(string Status, string CareerCode, string CareerName);

@@ -8,6 +8,8 @@ public class TramiteStatusLog : AuditableEntity
     public string NewStatus { get; set; } = string.Empty;
     public string? Reason { get; set; }
     public long ChangedBy { get; set; }
+    public string? StudentControlNumber { get; set; }
+    public string? ActorEmail { get; set; }
 
     public User? ChangedByUser { get; set; }
 }

@@ -18,6 +18,8 @@ public class TramiteStatusLogConfiguration : IEntityTypeConfiguration<TramiteSta
         builder.Property(l => l.NewStatus).HasColumnName("new_status").HasMaxLength(32).IsRequired();
         builder.Property(l => l.Reason).HasColumnName("reason");
         builder.Property(l => l.ChangedBy).HasColumnName("changed_by").IsRequired();
+        builder.Property(l => l.StudentControlNumber).HasColumnName("student_control_number").HasMaxLength(32);
+        builder.Property(l => l.ActorEmail).HasColumnName("actor_email").HasMaxLength(254);
 
         builder.Property(l => l.CreatedBy).HasColumnName("created_by");
         builder.Property(l => l.UpdatedBy).HasColumnName("updated_by");

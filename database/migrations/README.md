@@ -46,3 +46,6 @@ Aplicar `20261127_reports_school_year_and_activity_types.sql` con `ON_ERROR_STOP
 
 ## Unificación de Roles (`admin` → `department_head`) — 27 de noviembre de 2026
 Aplicar `20261127_unify_admin_into_department_head.sql` con `ON_ERROR_STOP=1`. Verifica en preflight que no existan usuarios activos con rol residual `company_supervisor` (aborta si hay), reasigna de forma idempotente a todos los usuarios con rol `admin` hacia `department_head`, incrementa `users.session_version` para invalidar sesiones previas y retira por borrado lógico (`deleted_at = now()`) las asignaciones y registros de catálogo de `admin` y `company_supervisor`. Desplegar junto con backend y frontend actualizados.
+
+## Llaves Foráneas Lógicas e Idempotencia Multibase — 29 de noviembre de 2026
+Aplicar `20261129_institutional_logical_keys.sql` con `ON_ERROR_STOP=1` después de `20261127_unify_admin_into_department_head.sql`. Ejecuta preflight de duplicados *case-insensitive* en `students.control_number` y `students.curp`, normaliza matrículas/CURP/RFC/correos de autoridades, agrega `student_control_number` y `actor_email` a `tramite_status_logs` con backfill automático, y crea `distributed_transaction_logs` para conciliación idempotente (`/api/v1/institutional/transactions/*`).

@@ -1,18 +1,20 @@
 # API de Integración Institucional (v1)
 
-Contrato canónico de la API RESTful de solo lectura expuesta por **TecNM SSPP** para consumo *server-to-server* por otros módulos institucionales (Servicios Escolares, Titulación, Residencias Profesionales, Planeación/Dirección y SIE).
+Contrato canónico de la API RESTful expuesta por **TecNM SSPP** para consumo *server-to-server* por otros módulos institucionales (Servicios Escolares, Titulación, Residencias Profesionales, Planeación/Dirección y SIE), correlacionada mediante llaves foráneas lógicas (ver [institutional-identifiers.spec.md](./institutional-identifiers.spec.md)).
 
-> **Estado:** Vigente v1.0.0. Base URL: `/api/v1/institutional`. Documentación interactiva: `/swagger` y esquema OpenAPI 3.1 en `/openapi/v1-institutional.json`.
+> **Estado:** Vigente v1.1.0. Base URL: `/api/v1/institutional`. Documentación interactiva: `/swagger` y esquema OpenAPI 3.1 en `/openapi/v1-institutional.json`.
 
 ---
 
 ## 1. Principios de Transporte y Seguridad
 
-- **Solo lectura:** Exclusivamente operaciones `GET` idempotentes y sin efectos secundarios.
+- **Separación estricta de scopes:**
+  - `sspp.read` (política `InstitutionalRead`): exclusivamente operaciones `GET` de solo lectura, idempotentes y sin efectos secundarios.
+  - `sspp.reconcile` (política `InstitutionalReconcile`): operaciones `POST` de conciliación multibase idempotentes protegidas por `Idempotency-Key`. Una llave con `sspp.read` **nunca** puede invocar endpoints `sspp.reconcile`.
 - **Formato:** JSON en `camelCase` (`application/json`). Errores en formato **RFC 7807 ProblemDetails** (`application/problem+json`).
 - **Fechas:** `DateOnly` en formato `"YYYY-MM-DD"`. Timestamps en ISO 8601 UTC. La fecha "hoy" para vigencias se evalúa en zona horaria `America/Monterrey`.
 - **Autenticación:** Header obligatorio `X-Api-Key: <llave-del-cliente>`.
-  - Esquema de autenticación aislado (`ApiKey`) y política `InstitutionalRead` (requiere claim `scope = sspp.read`).
+  - Esquema de autenticación aislado (`ApiKey`).
   - Los clientes se configuran mediante variables de entorno / configuración (`Integration:Clients`).
   - Validación en tiempo constante (`CryptographicOperations.FixedTimeEquals` sobre hash SHA-256). Las llaves nunca se escriben en logs.
   - **Aislamiento estricto:** Una `X-Api-Key` no otorga acceso a `/api/*` internos; una cookie `auth_token` de usuario SPA no otorga acceso a `/api/v1/institutional/*`.
@@ -47,6 +49,7 @@ Consulta el estatus integral de Servicio Social y Prácticas Profesionales de un
 ```json
 {
   "controlNumber": "23050363",
+  "curp": "GALM030101MCLRNN01",
   "fullName": "GARCIA LOPEZ MARIA",
   "careerCode": "ISC",
   "careerName": "Ingeniería en Sistemas Computacionales",
@@ -69,7 +72,9 @@ Consulta el estatus integral de Servicio Social y Prácticas Profesionales de un
     "finalScore": 4.0,
     "schoolServicesActSent": true,
     "schoolServicesActFolio": "ACTA-SS-2026-0010",
-    "companyName": "Presidencia Municipal de Monclova"
+    "companyName": "Presidencia Municipal de Monclova",
+    "companyRfc": "PMM850101ABC",
+    "releasedByEmail": "servicio.social@monclova.tecnm.mx"
   },
   "internship": null
 }
@@ -144,12 +149,68 @@ Lista los periodos académicos disponibles (ordenados por `startDate` descendent
 
 ---
 
+### 3.6 Catálogo de autoridades institucionales activas
+`GET /api/v1/institutional/authorities`
+
+Devuelve las autoridades institucionales activas con sus llaves lógicas (`roleKey`, `email`) para correlación de firmantes y documentos oficiales sin exponer teléfonos ni IDs internos obligatorios.
+
+- **Scope requerido:** `sspp.read`
+- **Respuestas:**
+  - `200 OK` → `InstitutionalAuthorityItem[]` (`roleKey`, `title`, `fullName`, `position`, `email`, `signatureInitials`)
+  - `401 Unauthorized` / `403 Forbidden`
+
+---
+
+### 3.7 Consulta de trazabilidad distribuida por `correlationId`
+`GET /api/v1/institutional/transactions/{correlationId}`
+
+Devuelve los registros de `distributed_transaction_logs` asociados a un `correlationId` para auditoría y conciliación multibase.
+
+- **Scope requerido:** `sspp.read`
+- **Respuestas:**
+  - `200 OK` → `DistributedTransactionItem[]`
+  - `400 Bad Request` → `integration.invalid_filter`
+  - `401 Unauthorized` / `403 Forbidden`
+  - `404 Not Found` → `integration.transaction_not_found`
+
+---
+
+### 3.8 Conciliación idempotente de acuse de acta en Servicios Escolares
+`POST /api/v1/institutional/transactions/school-services-act-ack`
+
+Permite a Servicios Escolares o SIE confirmar la recepción/registro de un acta de liberación de Servicio Social o Prácticas Profesionales usando exclusivamente **llaves foráneas lógicas** (`controlNumber`, `tramiteType`, `releaseCertificateFolio`, `actorEmail`).
+
+- **Scope requerido:** `sspp.reconcile` (política `InstitutionalReconcile`).
+- **Headers:**
+  - `Idempotency-Key` (obligatorio, 1–128 chars).
+  - `X-Correlation-Id` (opcional, máx. 64 chars; si se omite se genera UUID).
+- **Body (`SchoolServicesActAckRequest`):**
+  - `controlNumber` (string, requerido): matrícula del estudiante.
+  - `tramiteType` (string, requerido): `social_service` | `internship`.
+  - `releaseCertificateFolio` (string, opcional): si se indica, valida coincidencia exacta (case-insensitive) con el folio liberado.
+  - `schoolServicesActFolio` (string, opcional, máx. 64): folio de acta asignado/confirmado; si ya existía se conserva salvo que estuviera vacío.
+  - `actorEmail` (string, opcional, máx. 254): correo institucional del operador que confirma en el sistema externo.
+  - `externalReference` (string, opcional, máx. 128): folio o referencia en la BD externa (ej. SIE).
+- **Respuestas:**
+  - `200 OK` → `SchoolServicesActAckResponse` (`transactionId`, `correlationId`, `idempotencyKey`, `replayed`, `controlNumber`, `tramiteType`, `tramiteId`, `schoolServicesActSent`, `schoolServicesActFolio`, `schoolServicesActSentAt`, `externalReference`, `status`, `processedAt`) + header `X-Correlation-Id`.
+  - `400 Bad Request` → `integration.invalid_filter` o `integration.missing_idempotency_key`
+  - `401 Unauthorized` / `403 Forbidden`
+  - `404 Not Found` → `integration.student_not_found` o `integration.released_tramite_not_found`
+  - `409 Conflict` → `integration.idempotency_conflict` (mismo `Idempotency-Key` con payload distinto) o `integration.folio_mismatch`
+
+---
+
 ## 4. Códigos de error (`ProblemDetails.code`)
 
 | HTTP | `code` | Cuándo ocurre |
 | --- | --- | --- |
-| `400` | `integration.invalid_filter` | `tramiteType`, `sector` o rango `releasedFrom > releasedTo` inválidos |
+| `400` | `integration.invalid_filter` | `tramiteType`, `sector`, `controlNumber`, `actorEmail`, `correlationId` o rango `releasedFrom > releasedTo` inválidos |
+| `400` | `integration.missing_idempotency_key` | Header `Idempotency-Key` ausente, vacío o mayor a 128 caracteres |
 | `401` | `integration.unauthorized` | Header `X-Api-Key` ausente, vacío, inválido o cliente deshabilitado |
-| `403` | `integration.forbidden` | Cliente autenticado sin scope `sspp.read` |
+| `403` | `integration.forbidden` | Cliente autenticado sin scope requerido (`sspp.read` o `sspp.reconcile`) |
 | `404` | `integration.student_not_found` | Número de control inexistente o borrado |
 | `404` | `integration.period_not_found` | `periodCode` inexistente o borrado |
+| `404` | `integration.released_tramite_not_found` | El estudiante no tiene trámite liberado (`released`) del tipo solicitado |
+| `404` | `integration.transaction_not_found` | `correlationId` sin transacciones registradas |
+| `409` | `integration.idempotency_conflict` | Reintento con el mismo `Idempotency-Key` pero payload diferente |
+| `409` | `integration.folio_mismatch` | `releaseCertificateFolio` no coincide con el trámite liberado del estudiante |

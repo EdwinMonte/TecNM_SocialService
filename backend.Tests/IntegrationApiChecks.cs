@@ -14,6 +14,7 @@ using TecNM.Api.Data;
 internal static class IntegrationApiChecks
 {
     private const string ValidReadKey = "test-institutional-read-key-2026-secure";
+    private const string ValidReconcileKey = "test-institutional-reconcile-key-2026-secure";
     private const string NoScopeKey = "test-institutional-noscope-key-2026";
     private const string DisabledKey = "test-institutional-disabled-key-2026";
 
@@ -60,7 +61,11 @@ internal static class IntegrationApiChecks
                         ["Integration:Clients:2:Name"] = "cliente-deshabilitado",
                         ["Integration:Clients:2:Key"] = DisabledKey,
                         ["Integration:Clients:2:Enabled"] = "false",
-                        ["Integration:Clients:2:Scopes:0"] = ApiKeyAuthenticationDefaults.ReadScope
+                        ["Integration:Clients:2:Scopes:0"] = ApiKeyAuthenticationDefaults.ReadScope,
+                        ["Integration:Clients:3:Name"] = "servicios-escolares-reconcile",
+                        ["Integration:Clients:3:Key"] = ValidReconcileKey,
+                        ["Integration:Clients:3:Enabled"] = "true",
+                        ["Integration:Clients:3:Scopes:0"] = ApiKeyAuthenticationDefaults.ReconcileScope
                     });
                 }));
 
@@ -73,7 +78,7 @@ internal static class IntegrationApiChecks
         Check(openApiJson.TryGetProperty("openapi", out _), "OpenAPI version property missing");
         var paths = openApiJson.GetProperty("paths");
         var pathKeys = paths.EnumerateObject().Select(p => p.Name).ToList();
-        Check(pathKeys.Count == 5, $"Expected 5 institutional paths in OpenAPI, found {pathKeys.Count}");
+        Check(pathKeys.Count == 8, $"Expected 8 institutional paths in OpenAPI, found {pathKeys.Count}");
         Check(pathKeys.All(p => p.StartsWith("/api/v1/institutional/", StringComparison.Ordinal)),
             "OpenAPI v1-institutional document leaked non-institutional paths");
         Check(
@@ -186,6 +191,140 @@ internal static class IntegrationApiChecks
 
         Expect(await apiClient.GetAsync("/api/v1/institutional/indicators?periodCode=NO-EXISTE"),
             HttpStatusCode.NotFound, "Unknown periodCode must return 404");
+
+        // 4. Authorities endpoint (sspp.read)
+        var authoritiesRes = await apiClient.GetAsync("/api/v1/institutional/authorities");
+        Expect(authoritiesRes, HttpStatusCode.OK, "GET /authorities must succeed");
+        var authorities = await authoritiesRes.Content.ReadFromJsonAsync<JsonElement>();
+        Check(authorities.ValueKind == JsonValueKind.Array && authorities.GetArrayLength() > 0,
+            "Expected active institutional authorities");
+
+        // 5. Distributed reconciliation endpoint (sspp.reconcile isolation & idempotency)
+        string releasedControlNumber;
+        string releasedTramiteType;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<TecNMDbContext>();
+            var releasedSs = await db.SocialServices
+                .AsNoTracking()
+                .Where(ss => ss.DeletedAt == null && ss.Status == "released" && ss.Student != null && ss.Student.DeletedAt == null)
+                .Select(ss => ss.Student!.ControlNumber)
+                .FirstOrDefaultAsync();
+
+            if (releasedSs is not null)
+            {
+                releasedControlNumber = releasedSs;
+                releasedTramiteType = "social_service";
+            }
+            else
+            {
+                var firstSs = await db.SocialServices
+                    .Include(ss => ss.Student)
+                    .FirstAsync(ss => ss.DeletedAt == null && ss.Student != null && ss.Student.DeletedAt == null);
+                firstSs.Status = "released";
+                firstSs.ReleasedAt ??= DateTimeOffset.UtcNow;
+                firstSs.ReleaseCertificateFolio ??= "SSC-QA-0001";
+                await db.SaveChangesAsync();
+                releasedControlNumber = firstSs.Student!.ControlNumber;
+                releasedTramiteType = "social_service";
+            }
+        }
+
+        var ackPayload = new
+        {
+            controlNumber = releasedControlNumber,
+            tramiteType = releasedTramiteType,
+            schoolServicesActFolio = "ACTA-SIE-2026-0099",
+            actorEmail = "escolares@monclova.tecnm.mx",
+            externalReference = "SIE-REG-998877"
+        };
+
+        // sspp.read key must NOT be allowed to call sspp.reconcile endpoint
+        using (var forbiddenAck = new HttpRequestMessage(HttpMethod.Post, "/api/v1/institutional/transactions/school-services-act-ack")
+        {
+            Content = JsonContent.Create(ackPayload)
+        })
+        {
+            forbiddenAck.Headers.Add("Idempotency-Key", "qa-ack-forbidden-1");
+            Expect(await apiClient.SendAsync(forbiddenAck), HttpStatusCode.Forbidden,
+                "sspp.read key must receive 403 on sspp.reconcile endpoint");
+        }
+
+        using var reconcileClient = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        reconcileClient.DefaultRequestHeaders.Add(ApiKeyAuthenticationDefaults.HeaderName, ValidReconcileKey);
+
+        // sspp.reconcile key must NOT be allowed to call sspp.read endpoint
+        Expect(await reconcileClient.GetAsync("/api/v1/institutional/periods"), HttpStatusCode.Forbidden,
+            "sspp.reconcile key must receive 403 on sspp.read endpoint");
+
+        // Missing Idempotency-Key must return 400
+        Expect(await reconcileClient.PostAsJsonAsync("/api/v1/institutional/transactions/school-services-act-ack", ackPayload),
+            HttpStatusCode.BadRequest, "Missing Idempotency-Key must return 400");
+
+        var correlationId = "corr-sie-2026-0001";
+        var idempotencyKey = "idem-sie-2026-0001";
+
+        long firstTxId;
+        using (var ackReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/institutional/transactions/school-services-act-ack")
+        {
+            Content = JsonContent.Create(ackPayload)
+        })
+        {
+            ackReq.Headers.Add("Idempotency-Key", idempotencyKey);
+            ackReq.Headers.Add("X-Correlation-Id", correlationId);
+            var ackRes = await reconcileClient.SendAsync(ackReq);
+            Expect(ackRes, HttpStatusCode.OK, "Valid sspp.reconcile ack must return 200");
+            var ackJson = await ackRes.Content.ReadFromJsonAsync<JsonElement>();
+            Check(!ackJson.GetProperty("replayed").GetBoolean(), "First execution must have replayed=false");
+            Check(ackJson.GetProperty("correlationId").GetString() == correlationId, "CorrelationId mismatch");
+            Check(ackJson.GetProperty("schoolServicesActSent").GetBoolean(), "Act must be marked as sent");
+            firstTxId = ackJson.GetProperty("transactionId").GetInt64();
+        }
+
+        // Idempotent replay with identical payload must return 200 and replayed=true
+        using (var replayReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/institutional/transactions/school-services-act-ack")
+        {
+            Content = JsonContent.Create(ackPayload)
+        })
+        {
+            replayReq.Headers.Add("Idempotency-Key", idempotencyKey);
+            replayReq.Headers.Add("X-Correlation-Id", correlationId);
+            var replayRes = await reconcileClient.SendAsync(replayReq);
+            Expect(replayRes, HttpStatusCode.OK, "Idempotent replay must return 200");
+            var replayJson = await replayRes.Content.ReadFromJsonAsync<JsonElement>();
+            Check(replayJson.GetProperty("replayed").GetBoolean(), "Replay must have replayed=true");
+            Check(replayJson.GetProperty("transactionId").GetInt64() == firstTxId, "Replay must return original transactionId");
+        }
+
+        // Divergent payload with same Idempotency-Key must return 409 Conflict
+        using (var conflictReq = new HttpRequestMessage(HttpMethod.Post, "/api/v1/institutional/transactions/school-services-act-ack")
+        {
+            Content = JsonContent.Create(new
+            {
+                controlNumber = releasedControlNumber,
+                tramiteType = releasedTramiteType,
+                schoolServicesActFolio = "ACTA-DIFERENTE",
+                actorEmail = "escolares@monclova.tecnm.mx",
+                externalReference = "SIE-REG-DIFERENTE"
+            })
+        })
+        {
+            conflictReq.Headers.Add("Idempotency-Key", idempotencyKey);
+            Expect(await reconcileClient.SendAsync(conflictReq), HttpStatusCode.Conflict,
+                "Divergent payload with reused Idempotency-Key must return 409");
+        }
+
+        // Query distributed transaction trace by correlationId using sspp.read key
+        var traceRes = await apiClient.GetAsync($"/api/v1/institutional/transactions/{correlationId}");
+        Expect(traceRes, HttpStatusCode.OK, "GET /transactions/{correlationId} must return 200");
+        var traceJson = await traceRes.Content.ReadFromJsonAsync<JsonElement>();
+        Check(traceJson.ValueKind == JsonValueKind.Array && traceJson.GetArrayLength() == 1,
+            "Expected exactly 1 distributed transaction trace record");
+        Check(traceJson[0].GetProperty("subjectIdentifier").GetString() == releasedControlNumber,
+            "Trace subjectIdentifier mismatch");
+
+        Expect(await apiClient.GetAsync("/api/v1/institutional/transactions/corr-inexistente"),
+            HttpStatusCode.NotFound, "Unknown correlationId must return 404");
 
         Console.WriteLine("Integration API checks passed.");
     }

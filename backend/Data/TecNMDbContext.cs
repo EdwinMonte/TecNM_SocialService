@@ -32,6 +32,7 @@ public sealed class TecNMDbContext(DbContextOptions<TecNMDbContext> options) : D
     public DbSet<InternshipEvaluation> InternshipEvaluations => Set<InternshipEvaluation>();
     public DbSet<TramiteStatusLog> TramiteStatusLogs => Set<TramiteStatusLog>();
     public DbSet<NonConformance> NonConformances => Set<NonConformance>();
+    public DbSet<DistributedTransactionLog> DistributedTransactionLogs => Set<DistributedTransactionLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

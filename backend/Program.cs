@@ -186,6 +186,12 @@ builder.Services.AddAuthorization(options =>
         p.RequireAuthenticatedUser();
         p.RequireClaim("scope", ApiKeyAuthenticationDefaults.ReadScope);
     });
+    options.AddPolicy(ApiKeyAuthenticationDefaults.ReconcilePolicyName, p =>
+    {
+        p.AddAuthenticationSchemes(ApiKeyAuthenticationDefaults.AuthenticationScheme);
+        p.RequireAuthenticatedUser();
+        p.RequireClaim("scope", ApiKeyAuthenticationDefaults.ReconcileScope);
+    });
     options.AddPolicy("SocialServiceList", p => p.RequireRole("department_head", "social_service_officer"));
     options.AddPolicy("InternshipList", p => p.RequireRole("department_head", "internship_coordinator"));
     options.AddPolicy("SocialServiceRead", p => p.RequireRole("department_head", "social_service_officer", "student"));

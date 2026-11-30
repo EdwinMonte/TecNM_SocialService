@@ -1371,7 +1371,8 @@ public sealed class InternshipsService(
             PreviousStatus = previousStatus,
             NewStatus = newStatus,
             Reason = reason,
-            ChangedBy = currentUser.Id.Value
+            ChangedBy = currentUser.Id.Value,
+            ActorEmail = TecNM.Api.Core.Domain.InstitutionalIdentifiers.NormalizeInstitutionalEmail(currentUser.Email)
         });
     }
 

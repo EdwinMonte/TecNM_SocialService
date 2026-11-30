@@ -2,6 +2,7 @@ namespace TecNM.Api.Modules.Integration;
 
 public sealed record StudentAccreditationResponse(
     string ControlNumber,
+    string? Curp,
     string FullName,
     string CareerCode,
     string CareerName,
@@ -27,7 +28,9 @@ public sealed record SocialServiceAccreditationSummary(
     decimal? FinalScore,
     bool SchoolServicesActSent,
     string? SchoolServicesActFolio,
-    string CompanyName);
+    string CompanyName,
+    string? CompanyRfc,
+    string? ReleasedByEmail);
 
 public sealed record InternshipAccreditationSummary(
     long Id,
@@ -45,7 +48,9 @@ public sealed record InternshipAccreditationSummary(
     DateTimeOffset? ReleasedAt,
     bool SchoolServicesActSent,
     string? SchoolServicesActFolio,
-    string? CompanyName);
+    string? CompanyName,
+    string? CompanyRfc,
+    string? ReleasedByEmail);
 
 public sealed record InstitutionalReleaseItem(
     string TramiteType,
@@ -57,13 +62,15 @@ public sealed record InstitutionalReleaseItem(
     string PeriodCode,
     string PeriodName,
     string? CompanyName,
+    string? CompanyRfc,
     string? ReleaseCertificateFolio,
     DateTimeOffset? ReleasedAt,
     bool SchoolServicesActSent,
     string? SchoolServicesActFolio,
     int? CreditsAwarded,
     string? FinalGradeLevel,
-    decimal? FinalScore);
+    decimal? FinalScore,
+    string? ReleasedByEmail);
 
 public sealed record InstitutionalAgreementSummary(
     string AgreementNumber,
@@ -120,3 +127,49 @@ public sealed record InstitutionalPeriodItem(
     DateOnly StartDate,
     DateOnly EndDate,
     bool IsActive);
+
+public sealed record InstitutionalAuthorityItem(
+    string RoleKey,
+    string? Title,
+    string FullName,
+    string Position,
+    string? Email,
+    string? SignatureInitials);
+
+public sealed record DistributedTransactionItem(
+    long Id,
+    string CorrelationId,
+    string IdempotencyKey,
+    string SourceSystem,
+    string OperationType,
+    string SubjectIdentifierType,
+    string SubjectIdentifier,
+    string? ActorEmail,
+    string? TramiteType,
+    long? TramiteId,
+    string? ExternalReference,
+    string Status,
+    DateTimeOffset CreatedAt);
+
+public sealed record SchoolServicesActAckRequest(
+    string ControlNumber,
+    string TramiteType,
+    string? ReleaseCertificateFolio = null,
+    string? SchoolServicesActFolio = null,
+    string? ActorEmail = null,
+    string? ExternalReference = null);
+
+public sealed record SchoolServicesActAckResponse(
+    long TransactionId,
+    string CorrelationId,
+    string IdempotencyKey,
+    bool Replayed,
+    string ControlNumber,
+    string TramiteType,
+    long TramiteId,
+    bool SchoolServicesActSent,
+    string? SchoolServicesActFolio,
+    DateTimeOffset? SchoolServicesActSentAt,
+    string? ExternalReference,
+    string Status,
+    DateTimeOffset ProcessedAt);
