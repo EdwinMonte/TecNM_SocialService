@@ -2,6 +2,7 @@ import { http } from '../../../shared/api/http'
 import type {
   AcademicPeriod,
   ActivityType,
+  ActivityTypeFilterParams,
   ActivityTypeRequest,
   Career,
   CareerFilterParams,
@@ -44,14 +45,22 @@ export async function getActivityTypeOptions(
   return (await http.get<OptionItem[]>('/activity-types/options', { params })).data
 }
 
-export async function getActivityTypes(params?: {
-  page?: number
-  pageSize?: number
-  search?: string
-  appliesTo?: string
-  isActive?: boolean | null
-}): Promise<PagedResponse<ActivityType>> {
-  return (await http.get<PagedResponse<ActivityType>>('/activity-types', { params })).data
+export async function getActivityTypes(
+  params?: ActivityTypeFilterParams,
+): Promise<PagedResponse<ActivityType>> {
+  const queryParams: Record<string, string | number | boolean> = {}
+
+  if (params?.page) queryParams.page = params.page
+  if (params?.pageSize) queryParams.pageSize = params.pageSize
+  if (params?.search) queryParams.search = params.search
+  if (params?.appliesTo) queryParams.appliesTo = params.appliesTo
+  if (params?.isActive !== undefined && params?.isActive !== null) {
+    queryParams.isActive = params.isActive
+  }
+  if (params?.sort) queryParams.sort = params.sort
+
+  return (await http.get<PagedResponse<ActivityType>>('/activity-types', { params: queryParams }))
+    .data
 }
 
 export async function createActivityType(request: ActivityTypeRequest): Promise<ActivityType> {

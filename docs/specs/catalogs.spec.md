@@ -211,10 +211,47 @@ Sin `DELETE`. No existe endpoint público para consumir folio: solo lo consumen 
 
 Catálogo estandarizado para clasificar la actividad funcional realizada en Servicio Social y/o Prácticas Profesionales.
 
-- Lectura (`GET`, `/options?tramiteType=social_service|internship|both`): Autenticado.
+```ts
+type ActivityAppliesTo = "social_service" | "internship" | "both";
+
+interface ActivityType {
+  id: number;
+  code: string;
+  name: string;
+  appliesTo: ActivityAppliesTo;
+  description: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+interface ActivityTypeRequest {
+  code: string;
+  name: string;
+  appliesTo: ActivityAppliesTo;
+  description?: string | null;
+}
+```
+
+| Campo | Regla |
+| --- | --- |
+| `code` | Requerido, 1–32, mayúsculas `^[A-Z0-9_-]+$`, único (`activity_types.duplicated_code`) |
+| `name` | Requerido, 1–150 |
+| `appliesTo` | `social_service` \| `internship` \| `both` |
+| `description` | Opcional |
+
+| Método y ruta | Éxito | Errores |
+| --- | --- | --- |
+| `GET /api/activity-types?page&pageSize&search&appliesTo&isActive&sort=name\|-name\|-code` | `200 PagedResponse<ActivityType>` | — |
+| `GET /api/activity-types/options?tramiteType=social_service\|internship` | `200 OptionItem[]` (`meta.code`, `meta.appliesTo`) | — |
+| `GET /api/activity-types/{id}` | `200 ActivityType` | `404` |
+| `POST /api/activity-types` | `201 ActivityType` | `400`, `409` |
+| `PUT /api/activity-types/{id}` | `200 ActivityType` | `400`, `404`, `409` |
+| `PATCH /api/activity-types/{id}/status` | `200 ActivityType` | `404` |
+| `DELETE /api/activity-types/{id}` | `204` | `404`, `409 activity_types.in_use` |
+
+- Lectura (`GET`, `/options`): Autenticado.
 - Escritura (`POST`, `PUT`, `PATCH /status`, `DELETE`): `department_head`, `social_service_officer`, `internship_coordinator` (política `CompaniesWrite`).
-- `appliesTo`: `social_service` | `internship` | `both`.
-- `DELETE` → `409 activity_types.in_use` si existen trámites de SS o PP vinculados.
 
 ## Flujos UI esperados
 
