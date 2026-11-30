@@ -111,10 +111,12 @@ export interface AuditLogResponse {
 
 - Ruta `/audit` (módulo `frontend/src/modules/audit/`), protegida por guard de rol `roles: ['department_head']` y enlace visible en `MainLayout` únicamente para `department_head`.
 - Estrictamente de **solo lectura**: sin botones ni formularios de edición o borrado.
+- Diseño ejecutivo `100dvh` sin scroll exterior en escritorio (`>= 901px`), con desplazamiento interno exclusivo en la tabla de eventos y flujo vertical responsivo en móvil (`<= 900px`).
 - Funcionalidades:
-  - Barra de filtros: buscador general, filtro por módulo, filtro por acción (`INSERT`, `UPDATE`, `SOFT_DELETE`, `DELETE`), filtro por usuario/actor, rango de fechas (`Desde` / `Hasta`) y botón de limpieza/recarga.
-  - Tabla paginada (`UiTable` dentro de `UiBasePage` con `fluid=true`) mostrando fecha/hora, acción (badge semántico), módulo/tabla, registro (`recordPk`), actor (usuario de app o `db_user`), resumen de campos cambiados y botón `Ver detalle`.
-  - **Modal de detalle (`UiDialog`)**: metadatos completos (`id`, `occurredAt`, `transactionId`, `requestId`, `dbUser`, `clientAddr`, `applicationName`) y tabla comparativa de cambios (`Campo`, `Valor anterior`, `Valor nuevo`) más vista JSON estructurada para `INSERT`/`DELETE`.
+  - Encabezado ejecutivo compacto con botón de sincronización y 4 KPIs interactivos (`Total Eventos`, `Inserciones`, `Actualizaciones`, `Bajas`) que filtran por tipo de operación.
+  - Barra de filtros compacta en una sola franja: buscador general (debounce `280ms`), selector de módulo, selector de acción (`INSERT`, `UPDATE`, `SOFT_DELETE`, `DELETE`), filtro de actor, rango de fechas (`Desde` / `Hasta`) y botón `Limpiar`.
+  - Tabla ejecutiva con encabezados sticky y barra de paginación inferior fija (`10`, `25` o `50` filas por página, default `10`) mostrando fecha/hora, acción (badge semántico), módulo/tabla, registro (`recordPk`), actor (usuario de app o `db_user`), resumen de campos cambiados y botón `Ver detalle`.
+  - **Modal de detalle (`UiDialog`)**: estructurado en recuadros compactos con metadatos completos (`id`, `occurredAt`, `transactionId`, `requestId`, `dbUser`, `clientAddr`, `applicationName`) y tabla comparativa con scroll interno (`Campo`, `Valor anterior`, `Valor nuevo`).
 
 ---
 

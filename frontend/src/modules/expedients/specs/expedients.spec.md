@@ -16,6 +16,7 @@
 | `ExpedientChecklist.vue` | Componente | Compartido en módulo | Todos | Checklist interactivo por trámite (`SOL, CP, CA, CC, R1..3, EV, CT, COT`). |
 | `DocumentViewerModal.vue` | Modal | `UiDialog` | Todos | Visor de PDF embebido (`<iframe src="...">`) con descarga y zoom. |
 | `/documents/review-queue` | Vista | `ReviewQueueView.vue` | Staff | Bandeja unificada de revisión para Vinculación. |
+| `/catalogs/document-templates` | Vista | `TemplateManagementView.vue` | Staff | Estudio visual de plantillas PDF, logotipos, muestras y versiones ([spec](./template-management.spec.md)). |
 
 ---
 

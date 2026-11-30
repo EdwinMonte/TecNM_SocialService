@@ -11,3 +11,8 @@ El importador toma el manifiesto desplegado y asigna su línea base a los expedi
 Administración gestiona revisiones PNG inmutables en la biblioteca de logotipos. Cada área selecciona una revisión y ajusta su posición dentro de la zona editada de una base limpia. Una versión publicada fija las imágenes. Descargas en blanco, muestras y generación oficial incluyen las capas correspondientes.
 
 Terminación SS y el ejemplo de Aceptación resuelven los destinatarios institucionales vigentes al descargar, al igual que el Acta Individual. Las versiones históricas con nombres impresos se vinculan por hash a una copia compatible que conserva su diseño y sus logotipos. Las asignaciones y evidencias existentes se conservan. Un borrador anterior puede adoptar explícitamente una base limpia compatible conservando sus campos.
+
+## Experiencia de Usuario del Estudio de Plantillas (`/catalogs/document-templates`)
+
+- Encabezado institucional con indicadores por área (`Servicio Social`, `Prácticas Profesionales`) y borradores activos, acompañado de catálogo lateral/tarjetas con código normativo de anexo, modo (`Prellenado` / `Estático`) y estatus de versión activa o borrador.
+- Flujo guiado en cuatro bloques visuales sobre el formato seleccionado: (1) resumen de versión activa y control de borrador, (2) sustitución validada de PDF base (`<= 5 MiB`, opción explícita de conservación de zonas de identidad) y editor interactivo de campos/logotipos con indicador de campos ubicados y cambios sin guardar, (3) lista de verificación previa a publicación con validación de muestras sintéticas normal y larga y motivo obligatorio, y (4) historial de versiones publicadas, restauración auditada en modal y bitácora de eventos de activación.
