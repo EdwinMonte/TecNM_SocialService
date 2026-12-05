@@ -158,7 +158,7 @@ else
     if [[ "$(echo "$MAINT_OUT" | tr -d '[:space:]')" == "t" ]]; then
       echo "  [INFO] Usuario '${POSTGRES_USER}' tiene CREATEDB. Creando base '${POSTGRES_DB}' (UTF-8)..."
       "$PSQL_BIN" -v ON_ERROR_STOP=1 -h "$PG_HOST" -p "$PG_PORT" -U "$POSTGRES_USER" -d "$PG_MAINT_DB" \
-        -v dbname="$POSTGRES_DB" -c "CREATE DATABASE :\"dbname\" ENCODING 'UTF8';"
+        -v dbname="$POSTGRES_DB" <<< 'CREATE DATABASE :"dbname" ENCODING '\''UTF8'\'';'
       echo "  [OK] Base de datos '${POSTGRES_DB}' creada (Escenario B)."
     else
       echo "[ERROR] La base de datos '${POSTGRES_DB}' no existe y el usuario '${POSTGRES_USER}' NO tiene permiso CREATEDB." >&2
@@ -214,8 +214,7 @@ if [[ "$EXISTING_CORE" == "0" ]]; then
     fname="$(basename "$mig")"
     csum="$(sha256_file "$mig")"
     "$PSQL_BIN" -v ON_ERROR_STOP=1 -h "$PG_HOST" -p "$PG_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-      -v fname="$fname" -v csum="$csum" -c \
-      "INSERT INTO schema_migrations (filename, checksum_sha256) VALUES (:'fname', :'csum') ON CONFLICT (filename) DO NOTHING;" >/dev/null
+      -v fname="$fname" -v csum="$csum" >/dev/null <<< "INSERT INTO schema_migrations (filename, checksum_sha256) VALUES (:'fname', :'csum') ON CONFLICT (filename) DO NOTHING;"
   done
   echo "  [OK] Baseline registrado en schema_migrations."
 
@@ -257,8 +256,7 @@ else
       echo "  [MIGRACIÓN] Aplicando ${fname}..."
       "$PSQL_BIN" -v ON_ERROR_STOP=1 -h "$PG_HOST" -p "$PG_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f "$mig"
       "$PSQL_BIN" -v ON_ERROR_STOP=1 -h "$PG_HOST" -p "$PG_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
-        -v fname="$fname" -v csum="$csum" -c \
-        "INSERT INTO schema_migrations (filename, checksum_sha256) VALUES (:'fname', :'csum');" >/dev/null
+        -v fname="$fname" -v csum="$csum" >/dev/null <<< "INSERT INTO schema_migrations (filename, checksum_sha256) VALUES (:'fname', :'csum');"
       APPLIED_COUNT=$((APPLIED_COUNT + 1))
     done
     echo "  [OK] Migraciones pendientes aplicadas: ${APPLIED_COUNT}."
