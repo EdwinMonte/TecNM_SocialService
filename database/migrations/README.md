@@ -52,3 +52,8 @@ Aplicar `20261129_institutional_logical_keys.sql` con `ON_ERROR_STOP=1` después
 
 ## Auditoría Activa en Base de Datos (`audit_logs` + Triggers) — 30 de noviembre de 2026
 Aplicar `20261130_database_audit_triggers.sql` con `ON_ERROR_STOP=1` después de `20261129_institutional_logical_keys.sql`. Crea la tabla inmutable `audit_logs`, el trigger de protección `trg_audit_logs_immutable`, la función genérica `fn_audit_row_change()` (con redacción de `password_hash`, `pdf` y `png`) y adjunta triggers `AFTER INSERT OR UPDATE OR DELETE` a las 17 entidades críticas del sistema. Es idempotente y no altera registros existentes.
+
+
+## SSO `TecNM_LoginControl` y Rol `1 = default` — 1 de diciembre de 2026
+
+Aplicar `20261201_logincontrol_sso_and_default_role.sql` después de `20261130_database_audit_triggers.sql`. La migración vuelve `users.password_hash` nullable y limpia los hashes locales (conservando la columna por compatibilidad con `fn_audit_row_change`), agrega `external_id`, `google_email` y `microsoft_email`, y garantiza que `roles.id = 1` corresponda al rol activo `'default'` (reubicando cualquier rol previo en `id = 1` mediante `ON UPDATE CASCADE`). Ensayar en base aislada (`pwsh -File backend.Tests/run-isolated.ps1`) antes de aplicar en otra instalación.

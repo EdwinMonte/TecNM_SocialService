@@ -5,7 +5,7 @@ using System.Text;
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -27,6 +27,7 @@ using TecNM.Api.Modules.Realtime;
 using TecNM.Api.Modules.Reports;
 using TecNM.Api.Modules.SocialService;
 using TecNM.Api.Modules.Students;
+using TecNM.Api.Modules.Users;
 
 const string FrontendCors = "Frontend";
 
@@ -98,7 +99,33 @@ builder.Services.AddDbContext<TecNMReadOnlyDbContext>((serviceProvider, options)
 });
 
 builder.Services.AddSingleton<IFileStorage, LocalFileStorage>();
+builder.Services.AddSingleton(securityConfig.LoginControl);
+builder.Services.AddHttpClient<ILoginControlClient, LoginControlClient>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(10);
+    client.DefaultRequestHeaders.Accept.ParseAdd("application/json");
+})
+.ConfigurePrimaryHttpMessageHandler(() =>
+{
+    var handler = new HttpClientHandler
+    {
+        AllowAutoRedirect = false
+    };
+    var tlsCallback = LoginControlTlsValidator.CreateValidationCallback(securityConfig.LoginControl);
+    if (tlsCallback is not null)
+    {
+        handler.ServerCertificateCustomValidationCallback = tlsCallback;
+    }
+    return handler;
+});
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedHost;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 builder.Services.AddScoped<AuthService>();
+builder.Services.AddScoped<UsersService>();
 builder.Services.AddScoped<CareersService>();
 builder.Services.AddScoped<AcademicPeriodsService>();
 builder.Services.AddScoped<ActivityTypesService>();
@@ -132,7 +159,6 @@ builder.Services.AddScoped<AuditLogsService>();
 builder.Services.AddScoped<ReportsService>();
 builder.Services.AddScoped<IntegrationService>();
 
-builder.Services.AddScoped<PasswordHasher<User>>();
 builder.Services.AddSingleton(jwtSettings);
 builder.Services.AddCors(options => options.AddPolicy(FrontendCors, policy =>
     policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
@@ -169,6 +195,32 @@ builder.Services
                 if (account is null || !account.IsActive
                     || !int.TryParse(context.Principal?.FindFirst("sv")?.Value, out var sessionVersion)
                     || sessionVersion != account.SessionVersion) { context.Fail("Sesión inválida."); return; }
+
+                var lcOptions = context.HttpContext.RequestServices.GetRequiredService<LoginControlOptions>();
+                if (lcOptions.IsConfigured)
+                {
+                    if (!Guid.TryParse(context.Principal?.FindFirst("lc_uid")?.Value, out var lcUid)
+                        || !Guid.TryParse(context.Principal?.FindFirst("lc_sid")?.Value, out var lcSid)
+                        || !DateTimeOffset.TryParseExact(
+                            context.Principal?.FindFirst("lc_exp")?.Value,
+                            "O",
+                            System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.RoundtripKind,
+                            out var lcExp))
+                    {
+                        context.Fail("Sesión central inválida.");
+                        return;
+                    }
+
+                    var lcClient = context.HttpContext.RequestServices.GetRequiredService<ILoginControlClient>();
+                    var isCentralValid = await lcClient.ValidateSessionAsync(lcUid, lcSid, lcExp, context.HttpContext.RequestAborted);
+                    if (!isCentralValid)
+                    {
+                        context.Fail("La sesión central fue revocada o expiró.");
+                        return;
+                    }
+                }
+
                 var identity = (ClaimsIdentity)context.Principal!.Identity!;
                 foreach (var claim in identity.Claims.Where(c => c.Type is "role" or "roles" || c.Type == ClaimTypes.Role).ToArray())
                     identity.RemoveClaim(claim);
@@ -235,6 +287,7 @@ if (args.Contains(ImportTemplatesArg) || args.Contains(ImportBrandingArg))
 }
 
 app.UseExceptionHandler();
+app.UseForwardedHeaders();
 app.UseHttpsRedirection();
 app.UseCors(FrontendCors);
 app.UseTecNmSwaggerUi();

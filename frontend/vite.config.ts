@@ -9,6 +9,11 @@ export default defineConfig({
     port: 6070,
     strictPort: true,
     proxy: {
+      '/auth/remote-login': {
+        target: 'http://localhost:6080',
+        changeOrigin: true,
+        secure: false,
+      },
       '/api': {
         target: 'http://localhost:6080',
         changeOrigin: true,

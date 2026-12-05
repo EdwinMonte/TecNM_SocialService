@@ -13,12 +13,12 @@ internal static class AccessChecks
     {
         using var scope = factory.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<TecNMDbContext>();
-        using var ss = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
-        using var pp = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
-        using var deptHead = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
-        using var student = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
+        using var ss = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using var pp = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using var deptHead = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using var student = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         foreach (var (client, name) in new[] { (ss,"encargado.ss"), (pp,"coord.practicas"), (deptHead,"jefa.vinculacion"), (student,"l23050363@monclova.tecnm.mx") })
-            await Expect(await client.PostAsJsonAsync("/api/auth/login", new { username = name, password = "TecNM-Demo-2026!" }), HttpStatusCode.OK);
+            await SsoTestAuth.SignInSeededAsync(factory, client, name);
         if (await db.Roles.AnyAsync(r => r.Name == "admin" || r.Name == "company_supervisor"))
             throw new Exception("Deprecated roles admin or company_supervisor must not exist active.");
 

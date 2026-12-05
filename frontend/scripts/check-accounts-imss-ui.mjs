@@ -100,11 +100,8 @@ try {
   await page.keyboard.press('Escape')
   await page.goto(base + '/students')
   await page.getByRole('button', { name: 'Ver detalle de ' + student.fullName, exact: true }).click()
-  await page.getByRole('button', { name: 'Restablecer contraseña', exact: true }).click()
-  dialog = page.getByRole('dialog', { name: 'Restablecer contraseña', exact: true })
-  await dialog.getByRole('button', { name: 'Restablecer contraseña', exact: true }).click()
-  await dialog.waitFor({ state: 'hidden' })
-  assert.deepEqual(resets, ['/api/students/11/account/reset-password'])
+  assert.equal(await page.getByRole('button', { name: 'Restablecer contraseña', exact: true }).count(), 0)
+  await page.keyboard.press('Escape')
   noDocument = true; student.hasImssFile = false; student.imssDocumentId = null; student.imssStatus = 'missing'
   await page.getByRole('button', { name: 'Ver detalle de ' + student.fullName, exact: true }).click()
   dialog = page.getByRole('dialog', { name: 'Detalle del alumno' })

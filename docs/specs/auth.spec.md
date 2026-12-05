@@ -1,24 +1,19 @@
 > Contrato de autorización vigente: [Acceso por proceso](./process-access.spec.md). Prevalece sobre permisos anteriores incompatibles.
 
-# Contrato de autenticación local
+# Contrato de autenticación delegada (`TecNM_LoginControl`)
 
 Fuente canónica para backend y frontend. Cambiar este archivo antes de cambiar código o specs locales.
 
 ## Alcance
 
-- Login local contra PostgreSQL. Alumnos usan correo institucional normalizado; personal conserva su usuario.
-- Sesión JWT institucional en cookies.
-- Consulta de usuario actual.
-- Logout idempotente.
-- Sin OAuth/OIDC, refresh token, registro ni recuperación de autoservicio. Admin restablece cuentas de alumno mediante el módulo Students.
+- Autenticación institucional delegada mediante **`TecNM_LoginControl`** (doble redirección con correlación automática del navegador y canje backend-a-backend).
+- Sesión JWT propia en cookies seguras (`auth_token` y `session_exp`).
+- Consulta de usuario actual (`GET /api/auth/me`) y cierre de sesión idempotente (`POST /api/auth/logout`).
+- **Sin login local por contraseña (`POST /api/auth/login` eliminado)**, sin refresh token ni recuperación de contraseñas.
 
 ## DTO
 
 ```text
-LoginRequest
-  username: string, requerido, sin espacios externos
-  password: string, requerido
-
 UserResponse
   id: integer (BIGINT)
   username: string
@@ -27,56 +22,58 @@ UserResponse
   roles: string[]
 ```
 
-Payload nulo, campo ausente o valor vacío: inválido. Backend recorta espacios externos de `username`. Backend no devuelve entidad de persistencia.
+Backend nunca devuelve la entidad EF Core ni secretos de `LoginControl`.
 
 ## API
 
 | Método y ruta | Acceso | Entrada | Éxito | Error |
-| --- | --- | --- | --- | --- |
-| `POST /api/auth/login` | Público | `LoginRequest` JSON | `200 UserResponse` y cookies | `400` payload inválido; `401` credenciales incorrectas o usuario inactivo |
-| `GET /api/auth/me` | Protegido | Ninguna | `200 UserResponse` desde claims | `401` token ausente, vencido, alterado o inválido |
-| `POST /api/auth/logout` | Público | Ninguna | Siempre `204`; expira ambas cookies | Ninguno por sesión ausente |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET /auth/remote-login` | Público | Query `ticket` (64 hex) o `code` (64 hex) + `state` (32..128 ASCII) + cookie `module_state` (`Path=/auth/remote-login`) | Paso 1: `302` a `LoginControl /api/modules/authorize` con cookie `module_state`. Paso 2: `302` a `/` con cookies `auth_token` y `session_exp` | `503` si `LoginControl` no está configurado; `302` a `/login?error=<codigo>` ante parámetros inválidos, fallo de correlación, rechazo de canje o cuenta inactiva |
+| `GET /api/auth/me` | Protegido | Ninguna | `200 UserResponse` desde claims revalidados | `401` token ausente, vencido, alterado o revocado |
+| `POST /api/auth/logout` | Público | Ninguna | Siempre `204`; expira `auth_token` y `session_exp` | Ninguno por sesión ausente |
 
-Respuesta `401` de login usa mensaje genérico. No confirma si cuenta existe, está inactiva o contraseña falla.
+Todas las respuestas de `/auth/remote-login` incluyen `Cache-Control: no-store` y `Referrer-Policy: no-referrer`. La ruta legada `/api/auth/sso` queda retirada (`404`). En `TecNM_LoginControl`, `entryUrl` se registra únicamente como origen base HTTPS (sin path distinto de `/`, con `adminOnly = false`).
 
-## Sesión
+### Confianza TLS hacia `TecNM_LoginControl` (3 niveles mutuamente excluyentes)
 
-- Duración fija: 8 horas. Sin renovación automática.
-- `auth_token`: JWT, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`.
+- **Nivel 1 (default):** validación TLS estándar del SO (certificados de CA pública confiable).
+- **Nivel 2 (`LoginControl:TrustedCaCertPath`):** CA privada/institucional montada en solo lectura (`:ro`), validada con `X509ChainTrustMode.CustomRootTrust` y verificación estricta de hostname/SAN.
+- **Nivel 3 (`LoginControl:PinnedCertificateSha256`):** 1 o 2 huellas SHA-256 (64 hex) del certificado hoja, limitada exclusivamente a `ILoginControlClient` (`AllowAutoRedirect = false`) y a los orígenes configurados en `ExchangeUrl`/`ValidateSessionUrl`, validando vigencia UTC (`NotBefore`/`NotAfter`) y comparación en tiempo constante (`FixedTimeEquals`).
+- `LoginControl:AllowInvalidServerCertificate=true` está prohibido en producción y no puede combinarse con Nivel 2 ni Nivel 3. Ningún fallo TLS degrada a una conexión insegura.
+
+## Aprovisionamiento y Rol `1 = default`
+
+1. Al recibir `{ user: { id, firstNames, paternalLastName, maternalLastName, googleEmail, microsoftEmail }, session: { id, expiresAt } }` desde `POST /api/modules/exchange`:
+   - Exigir `session.id` válido y `session.expiresAt` futuro; de lo contrario rechazar el canje.
+   - Buscar primero en `users` por `external_id == user.id`.
+   - Si no existe `external_id`, buscar coincidencia case-insensitive por `microsoftEmail` o `googleEmail` contra `email`, `username`, `microsoft_email` o `google_email`. Si coincide (ej. alumno previamente importado por Excel en el padrón), vincular `external_id` y conservar sus roles actuales.
+   - Si no existe cuenta previa, crear `users` activa (`password_hash = NULL`) y asignar exclusivamente **`role_id = 1` (`default`)**.
+2. Ninguna cuenta nueva obtiene `department_head` de forma automática.
+3. Si la cuenta local tiene `is_active = false`, rechazar sin emitir cookies (`302` a `/login?error=inactive_account`).
+
+## Sesión, JWT y Revocación Central
+
+- Duración máxima local: `min(ahora + 8 horas, session.expiresAt)`. Sin renovación automática.
+- `auth_token`: JWT HMAC-SHA256, `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`.
 - `session_exp`: timestamp Unix, no `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`.
-- Ambas cookies comparten expiración.
-- Logout elimina ambas cookies con misma ruta y opciones compatibles.
-- Frontend envía credenciales en cada petición. Nunca lee ni guarda `auth_token`.
-- `session_exp` solo mejora UX. Backend conserva autoridad.
-- Desarrollo usa HTTPS para conservar `Secure=true`.
-
-## JWT
-
-- Firma: HMAC-SHA256.
-- Claims requeridos: `sub`, `username`, `email`, `name`, `roles`, `exp`, `iss`, `aud`.
-- `sub` contiene `UserResponse.id` en formato numérico textual.
-- Claim `sv` contiene `users.session_version`. La API exige coincidencia en cada petición; tokens anteriores sin `sv` requieren nuevo login. Restablecer contraseña o cambiar identidad incrementa la versión.
-- `roles` contiene los roles asignados: `department_head`, `student`, `social_service_officer`, `internship_coordinator`.
-- Backend valida firma, emisor, audiencia y expiración en cada ruta protegida.
-- `Jwt__SecretKey` vive fuera de Git. API falla al iniciar si falta o tiene menos de 32 bytes UTF-8.
-
-## Datos demo
-
-- Usuarios activos de desarrollo:
-  - `jefa.vinculacion` (id: 5) con rol `department_head`.
-  - `l23050363@monclova.tecnm.mx` (id: 2) con rol `student`.
-- Contraseña común exclusiva de desarrollo: `TecNM-Demo-2026!`.
-- PostgreSQL guarda solo hashes creados con `PasswordHasher<User>`.
-- Producción no incluye credenciales demo.
+- Claims requeridos: `sub`, `username`, `email`, `name`, `sv`, `lc_uid`, `lc_sid`, `lc_exp` (ISO-8601 `"O"` exacto), `role`, `roles`, `exp`, `iss`, `aud`.
+- Catálogo oficial de roles (IDs fijos):
+  - `1`: `default` (acceso mínimo: pantalla de bienvenida de cuenta y cierre de sesión)
+  - `2`: `student`
+  - `3`: `social_service_officer`
+  - `4`: `internship_coordinator`
+  - `5`: `department_head`
+- `OnTokenValidated` revalida en cada petición protegida:
+  1. Cuenta activa, `sv == session_version` y roles vigentes desde PostgreSQL.
+  2. Cuando `LoginControl` está configurado, consulta `POST /api/modules/validate-session` con `Authorization: Bearer <ApiKey>` y `{ moduleId, userId, sessionId, expiresAt }` (fail-closed: únicamente `204 No Content` permite continuar; `401`, sesión revocada, módulo/asignación deshabilitada o error de red rechazan con `401`).
 
 ## Casos de aceptación
 
-1. Login con payload inválido devuelve `400` y no crea sesión.
-2. Login con credenciales incorrectas o usuario inactivo devuelve `401` genérico.
-3. Login válido devuelve `200`, `UserResponse` y ambas cookies.
-4. `/me` con `auth_token` válido devuelve mismo usuario.
-5. `/me` sin token válido devuelve `401`.
-6. Logout sin sesión o con sesión devuelve `204` y cookies expiradas.
-7. `/me` después de logout devuelve `401`.
-8. Frontend redirige a `/login` cuando falta, es inválido o vence `session_exp`.
-9. Respuesta `401` protegida limpia estado local y redirige a `/login`.
+1. `POST /api/auth/login` y `GET /api/auth/sso` no existen (`404` / `405`).
+2. `GET /auth/remote-login?ticket=<64_hex>` emite cookie `module_state` (`Path=/auth/remote-login`), `Referrer-Policy: no-referrer` y `302` a `AuthorizeUrl` con `ticket` y `state`.
+3. `GET /auth/remote-login?code=<64_hex>&state=<state>` con `module_state` distinto o ausente borra la cookie, no invoca `exchange` y redirige a `/login?error=invalid_state`.
+4. Canje válido de usuario nuevo crea cuenta con `role_id = 1` (`default`), emite cookies `auth_token`/`session_exp` y redirige a `/`.
+5. Canje válido de alumno previamente importado en el padrón enlaza `external_id` por correo y conserva su rol `student`.
+6. Canje válido de cuenta inactiva no crea sesión y redirige a `/login?error=inactive_account`.
+7. `/api/auth/me` devuelve `200 UserResponse` con sesión válida y `401` tras logout local, incremento de `session_version`, revocación central en `TecNM_LoginControl` o error de comunicación (fail-closed).
+8. Frontend redirige a `/login` (sin formulario de credenciales) cuando falta o expira sesión.

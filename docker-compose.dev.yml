@@ -9,5 +9,7 @@ services:
     ports:
       - "127.0.0.1:${POSTGRES_REPLICA_PORT:-5433}:5432"
   backend:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
     ports:
       - "127.0.0.1:${BACKEND_PORT:-6080}:8080"

@@ -29,7 +29,6 @@ import {
   getStudentById,
   getStudentImssBlob,
   getStudents,
-  resetStudentPassword,
   updateStudent,
   uploadStudentsExcel,
 } from '../api/studentsApi'
@@ -125,10 +124,6 @@ const imssError = ref('')
 const reviewOpen = ref(false)
 const reviewDocument = ref<ExpedientDocument | null>(null)
 const reviewStudentName = ref('')
-const resetCandidate = ref<StudentListItem | null>(null)
-const resetOpen = ref(false)
-const resetting = ref(false)
-const resetError = ref('')
 const generatedControlNumber = ref('')
 
 function openDocumentReview(document: ExpedientDocument, name: string) {
@@ -167,22 +162,6 @@ useRealtimeRefresh(
   (evt) => evt.documentCode === 'IMSS' || evt.eventType === 'tramite.updated',
   () => loadData(),
 )
-
-async function confirmReset() {
-  if (!resetCandidate.value || resetting.value) return
-  resetting.value = true
-  resetError.value = ''
-  try {
-    await resetStudentPassword(resetCandidate.value.id)
-    successMessage.value =
-      'Contraseña restablecida a la matrícula. Las sesiones anteriores fueron invalidadas.'
-    resetOpen.value = false
-  } catch (error) {
-    resetError.value = problemMessage(error, 'No se pudo restablecer la contraseña.')
-  } finally {
-    resetting.value = false
-  }
-}
 
 const detailOpen = ref(false)
 const detailRow = ref<StudentListItem | null>(null)
@@ -1292,14 +1271,6 @@ watchValidation(isStudentModalOpen, () => {
             >
               Crear cuenta
             </UiButton>
-            <UiButton
-              v-else
-              variant="secondary"
-              size="sm"
-              @click="detailOpen = false; resetCandidate = detailRow; resetError = ''; resetOpen = true"
-            >
-              Restablecer contraseña
-            </UiButton>
           </div>
         </section>
       </div>
@@ -1675,22 +1646,6 @@ watchValidation(isStudentModalOpen, () => {
       :student-name="reviewStudentName"
       @reviewed="afterReview"
     />
-
-    <UiDialog v-model="resetOpen" title="Restablecer contraseña">
-      <UiAlert v-if="resetError" tone="danger" role="alert">{{ resetError }}</UiAlert>
-      <p>
-        La contraseña de {{ resetCandidate?.accountUsername }} será su matrícula
-        {{ resetCandidate?.controlNumber }}. Las sesiones actuales se cerrarán.
-      </p>
-      <template #footer>
-        <UiButton variant="secondary" size="sm" :disabled="resetting" @click="resetOpen = false">
-          Cancelar
-        </UiButton>
-        <UiButton size="sm" :loading="resetting" :disabled="resetting" @click="confirmReset">
-          Restablecer contraseña
-        </UiButton>
-      </template>
-    </UiDialog>
   </UiBasePage>
 </template>
 

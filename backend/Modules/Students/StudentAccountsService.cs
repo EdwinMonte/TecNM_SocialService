@@ -1,5 +1,4 @@
 using System.Net.Mail;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using TecNM.Api.Core.Entities;
 using TecNM.Api.Core.Exceptions;
@@ -7,7 +6,7 @@ using TecNM.Api.Data;
 
 namespace TecNM.Api.Modules.Students;
 
-public sealed class StudentAccountsService(TecNMDbContext db, PasswordHasher<User> hasher)
+public sealed class StudentAccountsService(TecNMDbContext db)
 {
     public static string NormalizeEmail(string? value)
     {
@@ -57,24 +56,19 @@ public sealed class StudentAccountsService(TecNMDbContext db, PasswordHasher<Use
 
         var role = await db.Roles.SingleOrDefaultAsync(r => r.Name == "student", ct)
             ?? throw new NotFoundException("roles.not_found", "No existe el rol student.");
-        var account = new User { Username = email, Email = email, PasswordHash = "", FirstName = student.FirstName,
-            FirstSurname = student.FirstSurname, SecondSurname = student.SecondSurname, IsActive = true };
-        account.PasswordHash = hasher.HashPassword(account, student.ControlNumber.Trim().ToUpperInvariant());
+        var account = new User
+        {
+            Username = email,
+            Email = email,
+            PasswordHash = null,
+            FirstName = student.FirstName,
+            FirstSurname = student.FirstSurname,
+            SecondSurname = student.SecondSurname,
+            IsActive = true
+        };
         db.Users.Add(account);
         db.UserRoles.Add(new UserRole { User = account, RoleId = role.Id, Role = role });
         student.User = account;
         return true;
-    }
-
-    public async Task ResetPasswordAsync(long studentId, CancellationToken ct)
-    {
-        var student = await db.Students.Include(s => s.User).ThenInclude(u => u!.UserRoles).ThenInclude(r => r.Role)
-            .SingleOrDefaultAsync(s => s.Id == studentId, ct)
-            ?? throw new NotFoundException("students.not_found", "No existe el alumno.");
-        if (Status(student) is "missing" or "inconsistent")
-            throw new ConflictException("students.account_inconsistent", "El alumno no tiene una cuenta consistente para restablecer.");
-        student.User!.PasswordHash = hasher.HashPassword(student.User, student.ControlNumber.Trim().ToUpperInvariant());
-        student.User.SessionVersion++;
-        await db.SaveChangesAsync(ct);
     }
 }

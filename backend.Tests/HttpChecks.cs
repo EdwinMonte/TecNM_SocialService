@@ -44,8 +44,22 @@ internal static class HttpChecks
         var failureStorage = new FailingStorage(new LocalFileStorage(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Storage:RootPath"] = Path.GetFullPath("tmp/pdf-qa/http-storage") }).Build()));
         var databaseFailure = new FailingDocumentSave();
         var testClock = new DocumentTestClock(TimeProvider.System.GetUtcNow());
+        var fakeLoginControl = new FakeLoginControlClient();
         using var factory = new WebApplicationFactory<TecNMDbContext>().WithWebHostBuilder(builder =>
-            builder.UseContentRoot(Path.GetFullPath("backend")).UseEnvironment("Testing").ConfigureLogging(logging => logging.ClearProviders()).ConfigureTestServices(services => { services.RemoveAll<IFileStorage>(); services.AddSingleton<IFileStorage>(failureStorage); services.RemoveAll<TimeProvider>(); services.AddSingleton<TimeProvider>(testClock); services.AddDbContext<TecNMDbContext>(options => options.UseNpgsql(connection).AddInterceptors(databaseFailure)); }));
+            builder.UseContentRoot(Path.GetFullPath("backend")).UseEnvironment("Testing").ConfigureLogging(logging => logging.ClearProviders()).ConfigureTestServices(services =>
+            {
+                services.RemoveAll<IFileStorage>();
+                services.AddSingleton<IFileStorage>(failureStorage);
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton<TimeProvider>(testClock);
+                services.AddSingleton(fakeLoginControl);
+                services.RemoveAll<TecNM.Api.Modules.Auth.ILoginControlClient>();
+                services.AddSingleton<TecNM.Api.Modules.Auth.ILoginControlClient>(fakeLoginControl);
+                services.RemoveAll<TecNM.Api.Modules.Auth.LoginControlOptions>();
+                services.AddSingleton(SsoTestAuth.TestOptions);
+                services.AddDbContext<TecNMDbContext>(options => options.UseNpgsql(connection).AddInterceptors(databaseFailure));
+            }));
+        await SsoTestAuth.VerifySsoAndUsersAsync(factory);
         using var anonymous = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         await using (var importScope = factory.Services.CreateAsyncScope())
         {
@@ -57,8 +71,8 @@ internal static class HttpChecks
         Expect(await anonymous.PostAsync("/api/hubs/sspp/negotiate?negotiateVersion=1", null), HttpStatusCode.Unauthorized);
         using var admin = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         using var student = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        await Login(admin, "jefa.vinculacion");
-        await Login(student, "l23050363@monclova.tecnm.mx");
+        await Login(factory, admin, "jefa.vinculacion");
+        await Login(factory, student, "l23050363@monclova.tecnm.mx");
         await CheckTemplateManagementAsync(factory, student);
         await CheckBrandingAsync(factory, admin, student);
         Expect(await admin.PostAsync("/api/hubs/sspp/negotiate?negotiateVersion=1", null), HttpStatusCode.OK);
@@ -340,8 +354,8 @@ internal static class HttpChecks
     {
         using var ssOfficer = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         using var ppCoordinator = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        await Login(ssOfficer, "encargado.ss");
-        await Login(ppCoordinator, "coord.practicas");
+        await Login(factory, ssOfficer, "encargado.ss");
+        await Login(factory, ppCoordinator, "coord.practicas");
         var foreignId = await db.Internships.Where(t => t.StudentId != 1).Select(t => t.Id).FirstAsync();
         Expect(await student.GetAsync($"/api/internships/{foreignId}/pdf/evaluation"), HttpStatusCode.NotFound);
         Expect(await student.PutAsJsonAsync($"/api/internships/{foreignId}/evaluation-format", new { evaluationStartDate = new DateOnly(2026, 1, 1), evaluationEndDate = new DateOnly(2026, 2, 1) }), HttpStatusCode.NotFound);
@@ -437,10 +451,10 @@ internal static class HttpChecks
     {
         const string root = "/api/template-management";
         const string key = "ss-acceptance-example";
-        using var ss = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
-        using var pp = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost") });
-        await Login(ss, "encargado.ss");
-        await Login(pp, "coord.practicas");
+        using var ss = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using var pp = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        await Login(factory, ss, "encargado.ss");
+        await Login(factory, pp, "coord.practicas");
         Expect(await student.GetAsync(root), HttpStatusCode.Forbidden);
         Expect(await ss.PostAsync($"{root}/{key}/draft", null), HttpStatusCode.BadRequest);
         foreach (var client in new[] { ss, pp })
@@ -656,10 +670,8 @@ internal static class HttpChecks
         }
     }
 
-    private static async Task Login(HttpClient client, string username)
-    {
-        Expect(await client.PostAsJsonAsync("/api/auth/login", new { username, password = "TecNM-Demo-2026!" }), HttpStatusCode.OK);
-    }
+    private static Task Login(WebApplicationFactory<TecNMDbContext> factory, HttpClient client, string username) =>
+        SsoTestAuth.SignInSeededAsync(factory, client, username);
     private static void Expect(HttpResponseMessage response, HttpStatusCode expected)
     {
         if (response.StatusCode != expected) throw new Exception($"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri?.AbsolutePath}: expected {(int)expected}, got {(int)response.StatusCode}");

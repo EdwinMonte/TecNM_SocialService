@@ -1,16 +1,20 @@
 BEGIN;
 
 -- ============================================================================
--- 1. CATÁLOGO OFICIAL DE ROLES INSTITUCIONALES
+-- 1. CATÁLOGO OFICIAL DE ROLES INSTITUCIONALES (id = 1 reservado para default)
 -- ============================================================================
-INSERT INTO roles (name, description)
+INSERT INTO roles (id, name, description)
+OVERRIDING SYSTEM VALUE
 VALUES
-    ('student', 'Estudiante / Prestador de SS / Practicante'),
-    ('social_service_officer', 'Encargado(a) de Servicio Social'),
-    ('internship_coordinator', 'Coordinador(a) de Prácticas Profesionales'),
-    ('department_head', 'Jefe(a) de División de Gestión Tecnológica y Vinculación')
+    (1, 'default', 'Predeterminado / Acceso mínimo'),
+    (2, 'student', 'Estudiante / Prestador de SS / Practicante'),
+    (3, 'social_service_officer', 'Encargado(a) de Servicio Social'),
+    (4, 'internship_coordinator', 'Coordinador(a) de Prácticas Profesionales'),
+    (5, 'department_head', 'Jefe(a) de División de Gestión Tecnológica y Vinculación')
 ON CONFLICT (name) WHERE deleted_at IS NULL DO UPDATE SET
     description = EXCLUDED.description;
+
+SELECT setval(pg_get_serial_sequence('roles', 'id'), COALESCE(MAX(id), 1)) FROM roles;
 
 -- ============================================================================
 -- 2. CUENTAS DEMO POR ROL Y ETAPA DE TRÁMITE

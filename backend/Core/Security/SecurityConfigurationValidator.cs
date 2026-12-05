@@ -11,7 +11,8 @@ public sealed record ValidatedSecurityConfiguration(
     int ReplicaMaxLagSeconds,
     int ReplicaFallbackSeconds,
     JwtSettings JwtSettings,
-    string[] AllowedOrigins);
+    string[] AllowedOrigins,
+    LoginControlOptions LoginControl);
 
 public static class SecurityConfigurationValidator
 {
@@ -80,7 +81,7 @@ public static class SecurityConfigurationValidator
                 "Jwt:Issuer, Jwt:Audience y Jwt:LifetimeHours=8 son obligatorios.");
         }
 
-        var rawAllowedOrigins = configuration["Cors:AllowedOrigin"];
+        var rawAllowedOrigins = configuration["Cors:AllowedOrigins"] ?? configuration["Cors:AllowedOrigin"];
         var allowedOrigins = (rawAllowedOrigins ?? "")
             .Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Select(o => o.TrimEnd('/'))
@@ -133,6 +134,8 @@ public static class SecurityConfigurationValidator
             }
         }
 
+        var loginControl = ValidateLoginControl(configuration, enforceStrictSecrets);
+
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
         var jwtSettings = new JwtSettings(issuer, audience, lifetimeHours.Value, signingKey);
 
@@ -143,8 +146,160 @@ public static class SecurityConfigurationValidator
             replicaMaxLagSeconds,
             replicaFallbackSeconds,
             jwtSettings,
-            allowedOrigins);
+            allowedOrigins,
+            loginControl);
     }
+
+    private static LoginControlOptions ValidateLoginControl(IConfiguration configuration, bool enforceStrictSecrets)
+    {
+        var authorizeUrl = configuration["LoginControl:AuthorizeUrl"]?.Trim() ?? "";
+        var exchangeUrl = configuration["LoginControl:ExchangeUrl"]?.Trim() ?? "";
+        var validateSessionUrl = configuration["LoginControl:ValidateSessionUrl"]?.Trim() ?? "";
+        var portalUrl = configuration["LoginControl:PortalUrl"]?.Trim() ?? "";
+        var moduleIdText = configuration["LoginControl:ModuleId"]?.Trim() ?? "";
+        var apiKey = configuration["LoginControl:ApiKey"]?.Trim() ?? "";
+        var allowInvalidCert = configuration.GetValue<bool>("LoginControl:AllowInvalidServerCertificate");
+        var trustedCaCertPath = configuration["LoginControl:TrustedCaCertPath"]?.Trim() ?? "";
+        var rawPinnedSha256 = configuration["LoginControl:PinnedCertificateSha256"]?.Trim() ?? "";
+
+        if (enforceStrictSecrets && allowInvalidCert)
+        {
+            throw new InvalidOperationException(
+                "LoginControl__AllowInvalidServerCertificate no está permitido en producción.");
+        }
+
+        var hasTrustedCa = !string.IsNullOrWhiteSpace(trustedCaCertPath);
+        var hasPinnedSha256 = !string.IsNullOrWhiteSpace(rawPinnedSha256);
+
+        if (hasTrustedCa && hasPinnedSha256)
+        {
+            throw new InvalidOperationException(
+                "No se puede configurar LoginControl:TrustedCaCertPath y LoginControl:PinnedCertificateSha256 simultáneamente.");
+        }
+
+        if (allowInvalidCert && (hasTrustedCa || hasPinnedSha256))
+        {
+            throw new InvalidOperationException(
+                "LoginControl:AllowInvalidServerCertificate no puede combinarse con TrustedCaCertPath ni PinnedCertificateSha256.");
+        }
+
+        string[]? pinnedSha256 = null;
+        if (hasPinnedSha256)
+        {
+            var rawPins = rawPinnedSha256.Split([',', ';'], StringSplitOptions.TrimEntries);
+            if (rawPins.Length is 0 or > 2 || rawPins.Any(string.IsNullOrWhiteSpace))
+            {
+                throw new InvalidOperationException(
+                    "LoginControl:PinnedCertificateSha256 debe contener 1 o 2 huellas SHA-256 válidas separadas por coma.");
+            }
+
+            var normalizedPins = new List<string>(rawPins.Length);
+            foreach (var rawPin in rawPins)
+            {
+                var normalized = rawPin.Replace(":", "", StringComparison.Ordinal)
+                    .Replace(" ", "", StringComparison.Ordinal)
+                    .ToLowerInvariant();
+                if (normalized.Length != 64 || !normalized.All(Uri.IsHexDigit))
+                {
+                    throw new InvalidOperationException(
+                        "Cada huella en LoginControl:PinnedCertificateSha256 debe tener exactamente 64 caracteres hexadecimales.");
+                }
+
+                if (normalizedPins.Contains(normalized, StringComparer.Ordinal))
+                {
+                    throw new InvalidOperationException(
+                        "LoginControl:PinnedCertificateSha256 no debe contener huellas duplicadas.");
+                }
+
+                normalizedPins.Add(normalized);
+            }
+
+            pinnedSha256 = [.. normalizedPins];
+        }
+
+        if (hasTrustedCa)
+        {
+            var certs = LoginControlTlsValidator.LoadCertificatesFromFile(trustedCaCertPath);
+            foreach (var cert in certs)
+            {
+                cert.Dispose();
+            }
+        }
+
+        var anyConfigured = !string.IsNullOrWhiteSpace(authorizeUrl)
+            || !string.IsNullOrWhiteSpace(exchangeUrl)
+            || !string.IsNullOrWhiteSpace(validateSessionUrl)
+            || !string.IsNullOrWhiteSpace(portalUrl)
+            || !string.IsNullOrWhiteSpace(moduleIdText)
+            || !string.IsNullOrWhiteSpace(apiKey);
+
+        if (!anyConfigured)
+        {
+            return LoginControlOptions.Unconfigured;
+        }
+
+        if (!IsHttpsUri(authorizeUrl) || !IsHttpsUri(exchangeUrl) || !IsHttpsUri(portalUrl))
+        {
+            throw new InvalidOperationException(
+                "LoginControl:AuthorizeUrl, LoginControl:ExchangeUrl y LoginControl:PortalUrl deben ser URLs HTTPS absolutas.");
+        }
+
+        if (string.IsNullOrWhiteSpace(validateSessionUrl))
+        {
+            validateSessionUrl = DeriveValidateSessionUrl(exchangeUrl);
+        }
+
+        if (!IsHttpsUri(validateSessionUrl))
+        {
+            throw new InvalidOperationException(
+                "LoginControl:ValidateSessionUrl debe ser una URL HTTPS absoluta.");
+        }
+
+        if (!Guid.TryParse(moduleIdText, out var moduleId) || moduleId == Guid.Empty)
+        {
+            throw new InvalidOperationException(
+                "LoginControl:ModuleId debe ser un UUID válido.");
+        }
+
+        if (apiKey.Length != 64 || !apiKey.All(Uri.IsHexDigit))
+        {
+            throw new InvalidOperationException(
+                "LoginControl:ApiKey debe ser una llave hexadecimal de exactamente 64 caracteres.");
+        }
+
+        if (enforceStrictSecrets && ContainsForbiddenPlaceholder(apiKey))
+        {
+            throw new InvalidOperationException(
+                "LoginControl:ApiKey contiene un valor de desarrollo o placeholder prohibido en producción.");
+        }
+
+        return new LoginControlOptions(
+            IsConfigured: true,
+            AuthorizeUrl: authorizeUrl,
+            ExchangeUrl: exchangeUrl,
+            ValidateSessionUrl: validateSessionUrl,
+            PortalUrl: portalUrl.TrimEnd('/'),
+            ModuleId: moduleId,
+            ApiKey: apiKey,
+            AllowInvalidServerCertificate: allowInvalidCert,
+            TrustedCaCertPath: hasTrustedCa ? trustedCaCertPath : null,
+            PinnedCertificateSha256: pinnedSha256);
+    }
+
+    private static string DeriveValidateSessionUrl(string exchangeUrl)
+    {
+        var trimmed = exchangeUrl.TrimEnd('/');
+        if (trimmed.EndsWith("/exchange", StringComparison.OrdinalIgnoreCase))
+        {
+            return trimmed[..^"/exchange".Length] + "/validate-session";
+        }
+
+        var uri = new Uri(exchangeUrl, UriKind.Absolute);
+        return $"{uri.GetLeftPart(UriPartial.Authority)}/api/modules/validate-session";
+    }
+
+    private static bool IsHttpsUri(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 
     private static bool ContainsForbiddenPlaceholder(string value)
     {

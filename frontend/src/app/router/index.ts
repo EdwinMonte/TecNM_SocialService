@@ -11,6 +11,7 @@ import { qualityRoutes } from '../../modules/quality'
 import { reportsRoutes } from '../../modules/reports'
 import { socialServiceRoutes } from '../../modules/social-service'
 import { studentsRoutes } from '../../modules/students'
+import { usersRoutes } from '../../modules/users'
 import {
   clearSessionMarker,
   hasActiveSession,
@@ -36,7 +37,14 @@ const router = createRouter({
         ...qualityRoutes,
         ...reportsRoutes,
         ...auditRoutes,
+        ...usersRoutes,
       ],
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      name: 'not-found',
+      component: () => import('../../shared/views/NotFoundView.vue'),
+      meta: { title: 'Página no encontrada' },
     },
   ],
 
@@ -65,6 +73,11 @@ router.beforeEach(async (to) => {
     if (to.name !== 'access-denied') return { name: 'access-denied' }
   }
   return true
+})
+
+router.afterEach((to) => {
+  const title = typeof to.meta.title === 'string' ? to.meta.title : 'Vinculación SSPP'
+  document.title = `${title} | TecNM`
 })
 
 export default router

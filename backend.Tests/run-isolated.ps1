@@ -8,7 +8,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el PostgreSQL temporal.' }
     $ready = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
-        docker exec $containerName pg_isready -U postgres -d document_checks *> $null
+        docker exec $containerName pg_isready -h 127.0.0.1 -U postgres -d document_checks *> $null
         if ($LASTEXITCODE -eq 0) { $ready = $true; break }
         Start-Sleep -Milliseconds 500
     }
@@ -42,6 +42,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Falló la migración de llaves lógicas institucionales." }
     Get-Content database/migrations/20261130_database_audit_triggers.sql -Raw | docker exec -i $containerName psql -U postgres -d document_checks -q -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw "Falló la migración de triggers de auditoría." }
+    Get-Content database/migrations/20261201_logincontrol_sso_and_default_role.sql -Raw | docker exec -i $containerName psql -U postgres -d document_checks -q -v ON_ERROR_STOP=1
+    if ($LASTEXITCODE -ne 0) { throw "Falló la migración SSO y rol default." }
     $mapping = docker port $containerName 5432
     $port = ($mapping -split ':')[-1]
     $env:DOCUMENT_TEST_CONNECTION = "Host=127.0.0.1;Port=$port;Database=document_checks;Username=postgres;Password=document-checks-local;Timeout=3"

@@ -33,6 +33,7 @@ try {
     Invoke-TestSql (Get-Content database/migrations/20261106_company_type_finalize.sql -Raw)
     Invoke-TestSql (Get-Content database/migrations/20261107_student_accounts.sql -Raw)
     Invoke-TestSql (Get-Content database/migrations/20261108_student_social_service_follow_up.sql -Raw)
+    Invoke-TestSql (Get-Content database/migrations/20261201_logincontrol_sso_and_default_role.sql -Raw)
     Invoke-TestSql (Get-Content database/migrations/20261126_document_templates.sql -Raw)
     Invoke-TestSql (Get-Content database/migrations/20261127_document_branding.sql -Raw)
     Invoke-TestSql (Get-Content database/migrations/20261127_unify_admin_into_department_head.sql -Raw)

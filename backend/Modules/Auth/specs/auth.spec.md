@@ -4,29 +4,16 @@
 
 Contrato compartido: [spec raíz de autenticación](../../../../docs/specs/auth.spec.md).
 
-Este archivo añade responsabilidades backend. Contratos HTTP, DTOs, cookies y códigos viven solo en spec raíz.
-
 ## Responsabilidades
 
-- `AuthController`: recibir HTTP, delegar lógica, escribir o eliminar cookies y devolver códigos acordados.
-- `AuthService`: consultar usuario async, rechazar usuario inactivo, validar hash y emitir JWT.
-- `AuthService`: reconstruir usuario actual desde claims. No hacer segunda consulta en `/me`.
-- `AuthDTOs`: definir entrada y salida sin filtrar entidad EF.
-- `TecNMDbContext`: mapear usuarios y restricciones de persistencia.
-- `Program`: registrar DI, DbContext, CORS, autenticación y autorización.
+- `AuthController`: exponer `GET /auth/remote-login`, `GET /api/auth/me` y `POST /api/auth/logout`; administrar cookies `module_state` (`Path=/auth/remote-login`), `auth_token` y `session_exp`; aplicar `Cache-Control: no-store` y `Referrer-Policy: no-referrer`.
+- `LoginControlClient` y `LoginControlTlsValidator`: realizar `POST /api/modules/exchange` (recibiendo `user` y `session: { id, expiresAt }`) y `POST /api/modules/validate-session` (fail-closed, solo `204` es válido) hacia `TecNM_LoginControl` con `Authorization: Bearer <ApiKey>`, usando `HttpClient` tipado (`AllowAutoRedirect = false`) y validación TLS configurable de 3 niveles (estándar SO, CA montada o pinning SHA-256 por destino).
+- `AuthService`: resolver/aprovisionar usuarios desde identidad de `LoginControl` (enlace por `external_id` o correo institucional existente; creación nueva con `role_id = 1` `default`), validar `is_active` y vigencia de `session`, emitir JWT con claims `lc_uid`/`lc_sid`/`lc_exp` y reconstruir `UserResponse` desde claims en `/me`.
+- `SecurityConfigurationValidator`: validar fail-fast `LoginControl__*` (incluyendo `ValidateSessionUrl` explícita o derivada de `ExchangeUrl`, `TrustedCaCertPath`, `PinnedCertificateSha256` y exclusión mutua TLS) y `Cors:AllowedOrigins ?? Cors:AllowedOrigin`.
+- `Program`: registrar `ForwardedHeaders`, `ILoginControlClient`, `AuthService`, CORS, autenticación JWT y autorización.
 
 ## Integración
 
-- Leer `auth_token` mediante `JwtBearerEvents.OnMessageReceived`.
-- Validar `iss`, `aud`, firma y expiración.
-- Configurar CORS con origen frontend explícito y credenciales.
-- Orden middleware: HTTPS, CORS, autenticación, autorización, controllers.
-- Usar `PasswordHasher<User>`. Nunca comparar contraseña en texto plano.
-- Fallar al iniciar si falta `Jwt__SecretKey` o no cumple fuerza mínima definida por implementación.
-
-## Verificación local
-
-- Probar service: credencial válida, contraseña inválida y usuario inactivo.
-- Probar claims y expiración emitidos.
-- Probar opciones de creación y eliminación de ambas cookies.
-- Ejecutar casos compartidos desde [spec raíz](../../../../docs/specs/auth.spec.md).
+- Leer `auth_token` mediante `JwtBearerEvents.OnMessageReceived` y revalidar cuenta/roles/`sv` en PostgreSQL más sesión central vía `ILoginControlClient.ValidateSessionAsync` en `OnTokenValidated` (fail-closed).
+- Nunca usar `PasswordHasher<User>` ni exponer `POST /api/auth/login`.
+- Si `LoginControl` no está configurado, `/api/health` permanece disponible (`200`) y `/auth/remote-login` responde `503`.

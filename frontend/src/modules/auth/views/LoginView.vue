@@ -1,9 +1,37 @@
 <script setup lang="ts">
-import { UiCard, UiPageHeader, UiText, UiToggle } from '../../../shared/components'
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
+import { UiAlert, UiButton, UiCard, UiPageHeader, UiText, UiToggle } from '../../../shared/components'
 import { useTheme } from '../../../shared/composables/useTheme'
-import LoginForm from '../components/LoginForm.vue'
 
+const route = useRoute()
 const { dark } = useTheme()
+
+const loginControlUrl = (import.meta.env.VITE_LOGIN_CONTROL_URL || '').trim()
+
+const errorMessages: Record<string, string> = {
+  invalid_state: 'No se pudo verificar la seguridad de la redirección. Vuelve a seleccionar el módulo desde Acceso Institucional.',
+  invalid_code: 'El código temporal venció o ya fue utilizado. Inicia un nuevo acceso desde Acceso Institucional.',
+  invalid_request: 'La solicitud de acceso está incompleta o no es válida.',
+  inactive_account: 'Tu cuenta institucional se encuentra desactivada en este sistema. Contacta a Vinculación.',
+  module_forbidden: 'No tienes permiso vigente para ingresar a este módulo desde Acceso Institucional.',
+  invalid_module_credentials: 'El módulo no pudo autenticarse con Acceso Institucional. Contacta al administrador.',
+  conflict: 'La autorización cambió simultáneamente. Intenta abrir el módulo nuevamente.',
+  exchange_timeout: 'Acceso Institucional tardó demasiado en responder. Inténtalo de nuevo en unos segundos.',
+  exchange_failed: 'No fue posible completar la verificación con Acceso Institucional.',
+  service_unavailable: 'El acceso institucional aún no está configurado en el servidor.',
+}
+
+const errorMessage = computed(() => {
+  const code = typeof route.query.error === 'string' ? route.query.error : ''
+  if (!code) return ''
+  return errorMessages[code] ?? 'No fue posible iniciar sesión. Intenta nuevamente desde Acceso Institucional.'
+})
+
+function goToLoginControl(): void {
+  if (!loginControlUrl) return
+  window.location.assign(loginControlUrl)
+}
 </script>
 
 <template>
@@ -14,8 +42,26 @@ const { dark } = useTheme()
     </header>
     <main class="login-main">
       <UiCard class="login-card">
-        <UiPageHeader title="Iniciar sesión" description="Ingresa con tus credenciales institucionales." />
-        <LoginForm />
+        <UiPageHeader
+          title="Acceso Institucional"
+          description="El inicio de sesión de Servicio Social y Prácticas Profesionales se realiza exclusivamente mediante TecNM LoginControl."
+        />
+        <div class="login-body">
+          <UiAlert v-if="errorMessage" tone="danger" role="alert">
+            {{ errorMessage }}
+          </UiAlert>
+          <UiText variant="body" class="login-note">
+            Inicia sesión con tu cuenta institucional de Google o Microsoft en el portal central y selecciona este módulo para ingresar automáticamente.
+          </UiText>
+          <div v-if="loginControlUrl" class="login-actions">
+            <UiButton variant="primary" @click="goToLoginControl">
+              Ir al Acceso Institucional TecNM
+            </UiButton>
+          </div>
+          <UiAlert v-else tone="info">
+            La dirección del portal central (`VITE_LOGIN_CONTROL_URL`) aún no está configurada en este entorno.
+          </UiAlert>
+        </div>
       </UiCard>
     </main>
     <footer class="login-footer">
@@ -44,26 +90,18 @@ const { dark } = useTheme()
 .login-brand { font-size: 22px; font-weight: 700; line-height: 1.3; }
 .login-brand small { display: block; color: var(--color-white); font-size: 12px; font-weight: 400; }
 .login-main { flex: 1; display: grid; place-items: center; padding: 48px 16px; }
-.login-card { width: min(100%, 460px); border-top: 4px solid var(--color-accent); }
+.login-card { width: min(100%, 480px); border-top: 4px solid var(--color-accent); }
+.login-body { display: flex; flex-direction: column; gap: 16px; margin-top: 12px; }
+.login-note { color: var(--color-text-muted); }
+.login-actions { display: flex; justify-content: flex-end; }
 .login-footer { padding: 24px 16px; text-align: center; background: var(--color-footer-bg); }
 .login-footer p { margin: auto; color: var(--color-white); }
 @media (max-width: 640px) {
-  .login-header {
-    padding: 12px 16px;
-    gap: 10px;
-  }
-  .login-brand {
-    font-size: 18px;
-  }
-  .login-brand small {
-    font-size: 11px;
-  }
-  .login-main {
-    padding: 20px 12px;
-  }
-  .login-footer {
-    padding: 14px 12px;
-    font-size: 12px;
-  }
+  .login-header { padding: 12px 16px; gap: 10px; }
+  .login-brand { font-size: 18px; }
+  .login-brand small { font-size: 11px; }
+  .login-main { padding: 20px 12px; }
+  .login-actions button { width: 100%; }
+  .login-footer { padding: 14px 12px; font-size: 12px; }
 }
 </style>

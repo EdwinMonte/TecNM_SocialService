@@ -67,3 +67,5 @@ docs/sources/
 tmp/
 local-data/
 backups/
+.docker/certs/
+.docker/trust/

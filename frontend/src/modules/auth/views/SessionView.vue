@@ -40,15 +40,19 @@ const recentSS = ref<SocialServiceListItem[]>([])
 const recentPP = ref<InternshipListItem[]>([])
 const tramiteTab = ref<'all' | 'social_service' | 'internship'>('all')
 
-const isStudentOnly = computed(() => {
+const isStaff = computed(() => {
   const roles = user.value?.roles ?? []
-  return (
-    roles.includes('student') &&
-    !roles.some((r) =>
-      ['department_head', 'social_service_officer', 'internship_coordinator'].includes(r),
-    )
+  return roles.some((r) =>
+    ['department_head', 'social_service_officer', 'internship_coordinator'].includes(r),
   )
 })
+
+const isStudentOnly = computed(() => {
+  const roles = user.value?.roles ?? []
+  return roles.includes('student') && !isStaff.value
+})
+
+const isDefaultOnly = computed(() => !isStaff.value && !isStudentOnly.value)
 
 const roleTitle = computed(() => getRoleDisplayLabel(user.value?.roles ?? []))
 
@@ -247,7 +251,7 @@ async function loadData(): Promise<void> {
       studentEligibility.value = elig
       mySocialService.value = ss
       myInternship.value = pp
-    } else {
+    } else if (isStaff.value) {
       const [dash, docs, ssRes, ppRes] = await Promise.all([
         getDashboardMetrics().catch(() => null),
         hasRole('department_head', 'social_service_officer', 'internship_coordinator')
@@ -293,19 +297,19 @@ useRealtimeRefresh(
           <span v-if="dashboard?.period" class="exec-period">
             · Periodo Activo: <strong>{{ dashboard.period.code }}</strong>
           </span>
-          <span v-if="user?.name && !isStudentOnly" class="exec-period">
+          <span v-if="user?.name && isStaff" class="exec-period">
             · Sesión: <strong>{{ user.name }}</strong>
           </span>
         </div>
         <div class="title-row">
           <h1 class="exec-title">
             {{
-              isStudentOnly
-                ? `Bienvenido(a), ${user?.name || 'Estudiante'}`
-                : 'Panel de Control de Gestión Tecnológica y Vinculación'
+              isStaff
+                ? 'Panel de Control de Gestión Tecnológica y Vinculación'
+                : `Bienvenido(a), ${user?.name || 'Usuario Institucional'}`
             }}
           </h1>
-          <div v-if="!isStudentOnly" class="header-actions">
+          <div v-if="isStaff" class="header-actions">
             <UiButton variant="secondary" size="sm" :disabled="isLoading" @click="loadData">
               Actualizar
             </UiButton>
@@ -323,7 +327,7 @@ useRealtimeRefresh(
 
       <!-- 4 KPIs resumen interactivos para Personal (superficie neutra, borde dorado al pasar/activar) -->
       <div
-        v-if="!isStudentOnly && !isLoading"
+        v-if="isStaff && !isLoading"
         class="exec-kpis"
         aria-label="Indicadores generales de vinculación"
       >
@@ -388,6 +392,23 @@ useRealtimeRefresh(
 
     <div v-if="isLoading" class="loading-box" role="status">
       Cargando información en tiempo real...
+    </div>
+
+    <!-- ==================================================================== -->
+    <!-- VISTA 0: ACCESO BÁSICO (Rol 1 'default')                             -->
+    <!-- ==================================================================== -->
+    <div v-else-if="isDefaultOnly" class="default-role-wrap">
+      <UiCard title="Cuenta institucional registrada (Acceso básico)">
+        <p style="margin: 0 0 0.75rem; color: var(--color-text-muted);">
+          Tu identidad institucional fue verificada correctamente desde <strong>TecNM LoginControl</strong>, pero aún no cuentas con un perfil operativo asignado en Servicio Social y Prácticas Profesionales.
+        </p>
+        <p style="margin: 0 0 0.75rem;">
+          <strong>Correo registrado:</strong> <code>{{ user?.email }}</code>
+        </p>
+        <UiAlert tone="info">
+          Solicita a la División de Gestión Tecnológica y Vinculación la asignación de tu rol operativo o la vinculación de tu expediente en el padrón de estudiantes.
+        </UiAlert>
+      </UiCard>
     </div>
 
     <!-- ==================================================================== -->

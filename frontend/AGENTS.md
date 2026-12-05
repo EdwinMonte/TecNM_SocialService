@@ -56,11 +56,13 @@ Verificación visual prevista: login, error genérico, carga, sesión, logout, r
 - [`src/app/`](./src/app/): arranque SPA y router agregador.
 - [`src/shared/api/`](./src/shared/api/): Axios base e interceptor `401`.
 - [`src/shared/styles/`](./src/shared/styles/): tokens y estilos globales.
-- [`src/shared/composables/`](./src/shared/composables/): estado reactivo transversal; [spec de tema](./src/shared/composables/useTheme-spec.md).
+- [`src/shared/composables/`](./src/shared/composables/): estado reactivo transversal; [spec de tema](./src/shared/composables/useTheme.spec.md) y [spec realtime](./src/shared/composables/useRealtime.spec.md).
 - [`src/modules/auth/`](./src/modules/auth/): API, tipos, rutas y vistas del slice.
 - [`src/modules/auth/specs/`](./src/modules/auth/specs/): contexto frontend de Auth.
+- [`src/modules/users/`](./src/modules/users/): gestión administrativa de usuarios y roles (`department_head`).
 - [Contrato raíz](../docs/specs/auth.spec.md): única fuente de verdad compartida.
 
 - [`src/shared/components/`](./src/shared/components/): biblioteca visual reutilizable; [spec](./src/shared/components/specs/components.spec.md).
+- [`src/shared/views/`](./src/shared/views/): vistas compartidas (404); [spec](./src/shared/views/specs/notFound.spec.md).
 
-- [`src/app/layouts/`](./src/app/layouts/): MainLayout persistente; [spec](./src/app/layouts/mainLayout-spec.md) con configuración independiente de header, sidebar, marca y navegación.
+- [`src/app/layouts/`](./src/app/layouts/): MainLayout persistente; [spec](./src/app/layouts/mainLayout.spec.md) con configuración independiente de header, sidebar, marca y navegación.

@@ -129,6 +129,8 @@ services:
     networks:
       - data_net
       - app_net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       db:
         condition: service_healthy
@@ -144,9 +146,18 @@ services:
       Jwt__Issuer: "TecNM.Api"
       Jwt__Audience: "TecNM.Frontend"
       Jwt__LifetimeHours: "8"
-      Cors__AllowedOrigin: ${Cors__AllowedOrigin:-http://localhost:${FRONTEND_PORT:-6070},https://localhost:${FRONTEND_PORT:-6070},http://127.0.0.1:${FRONTEND_PORT:-6070},https://127.0.0.1:${FRONTEND_PORT:-6070}}
+      Cors__AllowedOrigin: ${Cors__AllowedOrigin:-https://localhost:${FRONTEND_PORT:-6070}}
       Storage__RootPath: "/app/storage"
       Documents__FontsRootPath: "/app/document-fonts"
+      LoginControl__AuthorizeUrl: ${LOGIN_CONTROL_AUTHORIZE_URL:-}
+      LoginControl__ExchangeUrl: ${LOGIN_CONTROL_EXCHANGE_URL:-}
+      LoginControl__ValidateSessionUrl: ${LOGIN_CONTROL_VALIDATE_SESSION_URL:-}
+      LoginControl__PortalUrl: ${LOGIN_CONTROL_PORTAL_URL:-}
+      LoginControl__ModuleId: ${LOGIN_CONTROL_MODULE_ID:-}
+      LoginControl__ApiKey: ${LOGIN_CONTROL_API_KEY:-}
+      LoginControl__TrustedCaCertPath: ${LOGIN_CONTROL_TRUSTED_CA_CERT_PATH:-}
+      LoginControl__PinnedCertificateSha256: ${LOGIN_CONTROL_PINNED_CERT_SHA256:-}
+      LoginControl__AllowInvalidServerCertificate: ${LOGIN_CONTROL_ALLOW_INVALID_CERT:-false}
       Integration__Clients__0__Name: ${INTEGRATION_CLIENT_NAME:-}
       Integration__Clients__0__Key: ${INTEGRATION_CLIENT_KEY:-}
       Integration__Clients__0__Enabled: ${INTEGRATION_CLIENT_ENABLED:-false}
@@ -159,6 +170,7 @@ services:
     volumes:
       - storage_data:/app/storage
       - "${DOCUMENT_FONTS_PATH:-./backend/Resources/Documents/fonts}:/app/document-fonts:ro"
+      - "${TLS_TRUST_PATH:-./.docker/trust}:/etc/ssl/tecnm:ro"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/health > /dev/null || exit 1"]
       interval: 10s
@@ -170,6 +182,8 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
+      args:
+        VITE_LOGIN_CONTROL_URL: ${VITE_LOGIN_CONTROL_URL:-}
     container_name: tecnm_frontend
     restart: unless-stopped
     logging: *default-logging
@@ -188,9 +202,11 @@ services:
       backend:
         condition: service_healthy
     ports:
-      - "${FRONTEND_PORT:-6070}:80"
+      - "${FRONTEND_PORT:-6070}:443"
+    volumes:
+      - "${TLS_CERTS_PATH:-./.docker/certs}:/https:ro"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:80/ > /dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget --quiet --no-check-certificate -O /dev/null https://127.0.0.1:443/health || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 3

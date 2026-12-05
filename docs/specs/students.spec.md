@@ -141,9 +141,9 @@ interface StudentEligibility {
 | `PUT /api/students/me/imss` | Igual que staff | `200 StudentDetail` | `413`, `415` |
 | `GET /api/students/me/eligibility` | — | `200 StudentEligibility` | `404` |
 
-Cuenta de estudiante: `username = email = institutionalEmail`, normalizado a minúsculas, válido y máximo 254 caracteres; rol exclusivo `student`. Contraseña habitual inicial: matrícula en mayúsculas, almacenada mediante hash; sin cambio obligatorio. No fabricar correos ni reutilizar cuentas por coincidencia.
+Cuenta de estudiante: `username = email = institutionalEmail`, normalizado a minúsculas, válido y máximo 254 caracteres; rol exclusivo `student`, sin contraseña local (`password_hash = NULL`). Al ingresar por primera vez desde `TecNM_LoginControl`, la cuenta se vincula automáticamente por correo institucional (`external_id`).
 
-`POST /api/students/{id}/account` devuelve `{ userId, username, accountStatus }`. `POST /api/students/{id}/account/reset-password`, exclusivo `department_head`, restablece a matrícula y devuelve 204; invalida sesiones. Crear cuenta, rol y vínculo es atómico. El padrón añade `accountUsername` y `accountStatus`: `missing`, `active`, `inactive`, `inconsistent`. Solo `department_head` modifica correo institucional; corrección sincroniza identidad y revoca sesiones. Las contraseñas existentes se conservan salvo restablecimiento explícito.
+`POST /api/students/{id}/account` devuelve `{ userId, username, accountStatus }`. Crear cuenta, rol y vínculo es atómico. El padrón añade `accountUsername` y `accountStatus`: `missing`, `active`, `inactive`, `inconsistent`. Solo `department_head` modifica correo institucional; corrección sincroniza identidad y revoca sesiones (`session_version`).
 
 ## Elegibilidad
 

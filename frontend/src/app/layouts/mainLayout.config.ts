@@ -18,6 +18,7 @@ export const mainLayoutConfig = {
 }
 
 export const ROLE_LABELS: Record<string, string> = {
+  default: 'Acceso Básico (Sin perfil asignado)',
   social_service_officer: 'Encargado(a) de Servicio Social',
   internship_coordinator: 'Coordinador(a) de Prácticas Prof.',
   department_head: 'Jefatura de Vinculación',
@@ -48,7 +49,9 @@ export function getSidebarNavigationForRoles(roles: string[]): NavigationItem[] 
     ]
   }
 
-  if (!isStaff) return []
+  if (!isStaff) {
+    return [{ label: 'Inicio', to: '/', icon: 'dashboard' }]
+  }
 
   const nav: NavigationItem[] = [
     { label: 'Panel Principal', to: '/', icon: 'dashboard' },
@@ -82,6 +85,7 @@ export function getSidebarNavigationForRoles(roles: string[]): NavigationItem[] 
       { label: 'Estadístico & Reporte 911', to: '/reports/stats', icon: 'stats' },
       { label: 'Producto No Conforme (PNC)', to: '/quality/pnc', icon: 'pnc' },
       ...(isDeptHead ? [{ label: 'Bitácora de Auditoría', to: '/audit', icon: 'audit' as const }] : []),
+      ...(isDeptHead ? [{ label: 'Usuarios y Roles', to: '/users', icon: 'students' as const }] : []),
     ],
   })
 

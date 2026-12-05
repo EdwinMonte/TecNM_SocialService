@@ -79,10 +79,6 @@ export async function getStudentImssBlob(id: number): Promise<Blob> {
   return response.data
 }
 
-export async function resetStudentPassword(id: number): Promise<void> {
-  await http.post(`/students/${id}/account/reset-password`)
-}
-
 export async function downloadImportTemplate(): Promise<Blob> {
   const response = await http.get('/student-imports/template', { responseType: 'blob' })
   return response.data

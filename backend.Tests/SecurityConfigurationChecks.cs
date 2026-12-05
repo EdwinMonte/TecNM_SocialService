@@ -1,7 +1,11 @@
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using TecNM.Api.Core.Security;
+using TecNM.Api.Modules.Auth;
 
 internal static class SecurityConfigurationChecks
 {
@@ -83,6 +87,173 @@ internal static class SecurityConfigurationChecks
                 ["Integration:Clients:0:Enabled"] = "true"
             }),
             prodEnv);
+
+        // 9. LoginControl partial configuration rejected
+        ExpectFailure(
+            () => SecurityConfigurationValidator.Validate(
+                BuildConfig(new() { ["LoginControl:AuthorizeUrl"] = "https://login.tecnm-monclova.local/api/modules/authorize" }),
+                devEnv),
+            "Partial LoginControl configuration must be rejected.");
+
+        // 10. LoginControl AllowInvalidServerCertificate rejected in Production
+        ExpectFailure(
+            () => SecurityConfigurationValidator.Validate(
+                BuildConfig(new() { ["LoginControl:AllowInvalidServerCertificate"] = "true" }),
+                prodEnv),
+            "Production must reject LoginControl:AllowInvalidServerCertificate=true.");
+
+        // 11. Valid LoginControl configuration passes in Production
+        var withSso = SecurityConfigurationValidator.Validate(
+            BuildConfig(new()
+            {
+                ["LoginControl:PortalUrl"] = "https://login.tecnm-monclova.local",
+                ["LoginControl:AuthorizeUrl"] = "https://login.tecnm-monclova.local/api/modules/authorize",
+                ["LoginControl:ExchangeUrl"] = "https://login.tecnm-monclova.local/api/modules/exchange",
+                ["LoginControl:ModuleId"] = "22222222-2222-4222-8222-222222222222",
+                ["LoginControl:ApiKey"] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            }),
+            prodEnv);
+        if (!withSso.LoginControl.IsConfigured)
+            throw new Exception("Valid LoginControl configuration was not marked as configured.");
+        if (withSso.LoginControl.ValidateSessionUrl != "https://login.tecnm-monclova.local/api/modules/validate-session")
+            throw new Exception($"Expected derived ValidateSessionUrl, got '{withSso.LoginControl.ValidateSessionUrl}'.");
+
+        // 12. Non-HTTPS ValidateSessionUrl rejected
+        ExpectFailure(
+            () => SecurityConfigurationValidator.Validate(
+                BuildConfig(new()
+                {
+                    ["LoginControl:PortalUrl"] = "https://login.tecnm-monclova.local",
+                    ["LoginControl:AuthorizeUrl"] = "https://login.tecnm-monclova.local/api/modules/authorize",
+                    ["LoginControl:ExchangeUrl"] = "https://login.tecnm-monclova.local/api/modules/exchange",
+                    ["LoginControl:ValidateSessionUrl"] = "http://login.tecnm-monclova.local/api/modules/validate-session",
+                    ["LoginControl:ModuleId"] = "22222222-2222-4222-8222-222222222222",
+                    ["LoginControl:ApiKey"] = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                }),
+                devEnv),
+            "Non-HTTPS LoginControl:ValidateSessionUrl must be rejected.");
+
+        // 13. Valid 1 and 2 SHA-256 pins pass in Production
+        const string pin1 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        const string pin2 = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        var withPins = SecurityConfigurationValidator.Validate(
+            BuildConfig(new()
+            {
+                ["LoginControl:PortalUrl"] = "https://login.example.edu.mx",
+                ["LoginControl:AuthorizeUrl"] = "https://login.example.edu.mx/api/modules/authorize",
+                ["LoginControl:ExchangeUrl"] = "https://host.docker.internal:7001/api/modules/exchange",
+                ["LoginControl:ModuleId"] = "22222222-2222-4222-8222-222222222222",
+                ["LoginControl:ApiKey"] = pin1,
+                ["LoginControl:PinnedCertificateSha256"] = $"{pin1.ToUpperInvariant()},{pin2}"
+            }),
+            prodEnv);
+        if (withPins.LoginControl.PinnedCertificateSha256 is not { Length: 2 })
+            throw new Exception("Expected 2 normalized SHA-256 pins.");
+
+        // 14. Malformed / duplicate / >2 pins rejected
+        ExpectFailure(
+            () => SecurityConfigurationValidator.Validate(
+                BuildConfig(new() { ["LoginControl:PinnedCertificateSha256"] = "not-a-valid-sha256" }),
+                prodEnv),
+            "Malformed SHA-256 pin must be rejected.");
+        ExpectFailure(
+            () => SecurityConfigurationValidator.Validate(
+                BuildConfig(new() { ["LoginControl:PinnedCertificateSha256"] = $"{pin1},{pin1}" }),
+                prodEnv),
+            "Duplicate SHA-256 pins must be rejected.");
+        ExpectFailure(
+            () => SecurityConfigurationValidator.Validate(
+                BuildConfig(new() { ["LoginControl:PinnedCertificateSha256"] = $"{pin1},{pin2},{pin1}" }),
+                prodEnv),
+            "More than 2 SHA-256 pins must be rejected.");
+
+        // 15. Mutual exclusion: AllowInvalidServerCertificate + PinnedCertificateSha256 rejected even in Dev
+        ExpectFailure(
+            () => SecurityConfigurationValidator.Validate(
+                BuildConfig(new()
+                {
+                    ["LoginControl:AllowInvalidServerCertificate"] = "true",
+                    ["LoginControl:PinnedCertificateSha256"] = pin1
+                }),
+                devEnv),
+            "Combining AllowInvalidServerCertificate with PinnedCertificateSha256 must be rejected.");
+
+        // 16. Non-existent TrustedCaCertPath rejected
+        ExpectFailure(
+            () => SecurityConfigurationValidator.Validate(
+                BuildConfig(new() { ["LoginControl:TrustedCaCertPath"] = Path.Combine(Path.GetTempPath(), "non-existent-ca-12345.crt") }),
+                prodEnv),
+            "Missing TrustedCaCertPath must be rejected.");
+
+        // 17. Direct TLS validator tests (Pinning: valid, wrong pin, expired cert, unauthorized host; CA: valid vs NameMismatch)
+        RunTlsValidatorChecks();
+    }
+
+    private static void RunTlsValidatorChecks()
+    {
+        using var rsa = RSA.Create(2048);
+        var now = DateTimeOffset.UtcNow;
+
+        var validReq = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        validReq.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        using var validCert = validReq.CreateSelfSigned(now.AddMinutes(-5), now.AddDays(30));
+        var validHashHex = Convert.ToHexString(validCert.GetCertHash(HashAlgorithmName.SHA256)).ToLowerInvariant();
+
+        var expiredReq = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        using var expiredCert = expiredReq.CreateSelfSigned(now.AddDays(-10), now.AddDays(-1));
+        var expiredHashHex = Convert.ToHexString(expiredCert.GetCertHash(HashAlgorithmName.SHA256)).ToLowerInvariant();
+
+        var pinnedOptions = new LoginControlOptions(
+            IsConfigured: true,
+            AuthorizeUrl: "https://localhost:5173/api/modules/authorize",
+            ExchangeUrl: "https://host.docker.internal:7001/api/modules/exchange",
+            ValidateSessionUrl: "https://host.docker.internal:7001/api/modules/validate-session",
+            PortalUrl: "https://localhost:5173",
+            ModuleId: Guid.Parse("22222222-2222-4222-8222-222222222222"),
+            ApiKey: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            AllowInvalidServerCertificate: false,
+            TrustedCaCertPath: null,
+            PinnedCertificateSha256: [validHashHex, expiredHashHex]);
+
+        var pinnedCallback = LoginControlTlsValidator.CreateValidationCallback(pinnedOptions)
+            ?? throw new Exception("Pinned TLS callback must not be null.");
+
+        using var allowedReq = new HttpRequestMessage(HttpMethod.Post, "https://host.docker.internal:7001/api/modules/exchange");
+        using var otherHostReq = new HttpRequestMessage(HttpMethod.Post, "https://evil.example.com:7001/api/modules/exchange");
+
+        if (!pinnedCallback(allowedReq, validCert, null, SslPolicyErrors.RemoteCertificateChainErrors | SslPolicyErrors.RemoteCertificateNameMismatch))
+            throw new Exception("Valid pinned certificate on allowed destination must be accepted.");
+
+        if (pinnedCallback(otherHostReq, validCert, null, SslPolicyErrors.None))
+            throw new Exception("Pinned certificate on non-configured destination must be rejected.");
+
+        if (pinnedCallback(allowedReq, expiredCert, null, SslPolicyErrors.None))
+            throw new Exception("Expired certificate must be rejected even when its SHA-256 matches.");
+
+        var wrongPinOptions = pinnedOptions with { PinnedCertificateSha256 = ["ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"] };
+        var wrongPinCallback = LoginControlTlsValidator.CreateValidationCallback(wrongPinOptions)!;
+        if (wrongPinCallback(allowedReq, validCert, null, SslPolicyErrors.None))
+            throw new Exception("Certificate with non-matching SHA-256 pin must be rejected.");
+
+        // Custom CA checks (Temp PEM file)
+        var tempCaPath = Path.Combine(Path.GetTempPath(), $"tecnm-ca-test-{Guid.NewGuid():N}.crt");
+        try
+        {
+            File.WriteAllText(tempCaPath, validCert.ExportCertificatePem());
+            var caOptions = pinnedOptions with { TrustedCaCertPath = tempCaPath, PinnedCertificateSha256 = null };
+            var caCallback = LoginControlTlsValidator.CreateValidationCallback(caOptions)
+                ?? throw new Exception("Custom CA callback must not be null.");
+
+            if (!caCallback(allowedReq, validCert, null, SslPolicyErrors.RemoteCertificateChainErrors))
+                throw new Exception("Valid certificate chained to mounted CA must be accepted.");
+
+            if (caCallback(allowedReq, validCert, null, SslPolicyErrors.RemoteCertificateChainErrors | SslPolicyErrors.RemoteCertificateNameMismatch))
+                throw new Exception("Custom CA mode must reject RemoteCertificateNameMismatch without fallback.");
+        }
+        finally
+        {
+            if (File.Exists(tempCaPath)) File.Delete(tempCaPath);
+        }
     }
 
     private static IConfiguration BuildConfig(Dictionary<string, string?>? overrides = null)

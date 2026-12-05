@@ -7,7 +7,7 @@ namespace TecNM.Api.Modules.Students;
 
 [ApiController]
 [Route("api/students")]
-public class StudentsController(StudentsService studentsService, StudentAccountsService accounts) : ControllerBase
+public class StudentsController(StudentsService studentsService) : ControllerBase
 {
     private const string StaffAndDeptRoles = "department_head,social_service_officer,internship_coordinator";
     private const string StaffRoles = "department_head,social_service_officer,internship_coordinator";
@@ -144,14 +144,6 @@ public class StudentsController(StudentsService studentsService, StudentAccounts
     {
         var account = await studentsService.CreateAccountAsync(id, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, account);
-    }
-
-    [Authorize(Roles = "department_head")]
-    [HttpPost("{id:long}/account/reset-password")]
-    public async Task<IActionResult> ResetPassword(long id, CancellationToken cancellationToken = default)
-    {
-        await accounts.ResetPasswordAsync(id, cancellationToken);
-        return NoContent();
     }
 
     [Authorize(Roles = StaffRoles)]

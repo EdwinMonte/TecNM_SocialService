@@ -22,13 +22,12 @@ internal static class AccountImportChecks
         var db=scope.ServiceProvider.GetRequiredService<TecNMDbContext>();
         var imports=scope.ServiceProvider.GetRequiredService<StudentImportsService>();
         var period=await db.AcademicPeriods.Select(p=>p.Id).FirstAsync();
-        using var head=factory.CreateClient(new(){BaseAddress=new Uri("https://localhost")});
-        using var ss=factory.CreateClient(new(){BaseAddress=new Uri("https://localhost")});
-        using var pp=factory.CreateClient(new(){BaseAddress=new Uri("https://localhost")});
-        await Expect(await head.PostAsJsonAsync("/api/auth/login",new{username="jefa.vinculacion",password="TecNM-Demo-2026!"}),HttpStatusCode.OK);
-        await Expect(await ss.PostAsJsonAsync("/api/auth/login",new{username="encargado.ss",password="TecNM-Demo-2026!"}),HttpStatusCode.OK);
-        await Expect(await pp.PostAsJsonAsync("/api/auth/login",new{username="coord.practicas",password="TecNM-Demo-2026!"}),HttpStatusCode.OK);
-        var headHash=await db.Users.Where(u=>u.Username=="jefa.vinculacion").Select(u=>u.PasswordHash).SingleAsync();
+        using var head=factory.CreateClient(new(){BaseAddress=new Uri("https://localhost"),AllowAutoRedirect=false});
+        using var ss=factory.CreateClient(new(){BaseAddress=new Uri("https://localhost"),AllowAutoRedirect=false});
+        using var pp=factory.CreateClient(new(){BaseAddress=new Uri("https://localhost"),AllowAutoRedirect=false});
+        await SsoTestAuth.SignInSeededAsync(factory,head,"jefa.vinculacion");
+        await SsoTestAuth.SignInSeededAsync(factory,ss,"encargado.ss");
+        await SsoTestAuth.SignInSeededAsync(factory,pp,"coord.practicas");
         byte[] Excel(params (string control,string email,string name)[] rows)
         {
             using var stream=new MemoryStream();stream.Write(imports.GenerateTemplateXlsx());
@@ -69,22 +68,18 @@ internal static class AccountImportChecks
         var one=await db.Students.Include(s=>s.User).SingleAsync(s=>s.ControlNumber=="QAIMP01");
         var two=await db.Students.Include(s=>s.User).SingleAsync(s=>s.ControlNumber=="QAIMP02");
         if(one.SocialServiceEligiblePeriodId!=period || one.SocialServiceEligiblePeriodUpdatedAt==null || one.SocialServiceEligiblePeriodUpdatedBy==null) throw new Exception("Import must preserve eligible period provenance.");
-        using var student=factory.CreateClient(new(){BaseAddress=new Uri("https://localhost")});
-        await Expect(await student.PostAsJsonAsync("/api/auth/login",new{username=" QA.IMPORT2@MONCLOVA.TECNM.MX ",password="QAIMP02"}),HttpStatusCode.OK);
-        await Expect(await student.PostAsJsonAsync("/api/auth/login",new{username="QAIMP02",password="QAIMP02"}),HttpStatusCode.Unauthorized);
-        var custom=new PasswordHasher<User>().HashPassword(one.User!,"Changed-Password-2026!");
-        one.User!.PasswordHash=custom;one.User.IsActive=false;await db.SaveChangesAsync();
+        using var student=factory.CreateClient(new(){BaseAddress=new Uri("https://localhost"),AllowAutoRedirect=false});
+        await SsoTestAuth.SignInSeededAsync(factory,student,"qa.import2@monclova.tecnm.mx");
+        one.User!.IsActive=false;await db.SaveChangesAsync();
         result=await Import(Excel(("QAIMP01","qa.import1@monclova.tecnm.mx","Actualizado")));
         if(result.GetProperty("existingAccounts").GetInt32()!=1 || result.GetProperty("createdAccounts").GetInt32()!=0) throw new Exception("Reimport created a duplicate account.");
         db.ChangeTracker.Clear();
         if((await db.Students.AsNoTracking().SingleAsync(s=>s.Id==one.Id)).SocialServiceEligiblePeriodId!=period) throw new Exception("Reimport must not reset eligibility origin.");
         var preserved=await db.Users.SingleAsync(u=>u.Id==one.UserId);
-        if(preserved.PasswordHash!=custom || preserved.IsActive || await db.Users.Where(u=>u.Username=="jefa.vinculacion").Select(u=>u.PasswordHash).SingleAsync()!=headHash) throw new Exception("Import modified account credentials/activity.");
+        if(preserved.IsActive || preserved.PasswordHash is not null) throw new Exception("Import modified account activity or wrote a password hash.");
         await Expect(await student.PutAsJsonAsync("/api/students/me/contact",new{institutionalEmail="changed@monclova.tecnm.mx"}),HttpStatusCode.BadRequest);
-        await Expect(await ss.PostAsync($"/api/students/{two.Id}/account/reset-password",null),HttpStatusCode.Forbidden);
-        await Expect(await head.PostAsync($"/api/students/{two.Id}/account/reset-password",null),HttpStatusCode.NoContent);
-        await Expect(await student.GetAsync("/api/auth/me"),HttpStatusCode.Unauthorized);
-        await Expect(await student.PostAsJsonAsync("/api/auth/login",new{username="qa.import2@monclova.tecnm.mx",password="QAIMP02"}),HttpStatusCode.OK);
+        var removedReset = await head.PostAsync($"/api/students/{two.Id}/account/reset-password",null);
+        if(removedReset.StatusCode is not (HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)) throw new Exception("Removed reset-password endpoint still responds.");
         await Expect(await ss.GetAsync($"/api/students/{two.Id}"),HttpStatusCode.NotFound);
         using(var form=new MultipartFormDataContent())
         {
@@ -107,10 +102,10 @@ internal static class AccountImportChecks
         await Expect(updated,HttpStatusCode.OK);
         db.ChangeTracker.Clear();
         var changed=await db.Users.AsNoTracking().SingleAsync(u=>u.Id==two.UserId);
-        if(changed.Username!="qa.changed@monclova.tecnm.mx" || changed.Email!=changed.Username || changed.PasswordHash!=beforeEmailChange.PasswordHash
-            || changed.SessionVersion!=beforeEmailChange.SessionVersion+1) throw new Exception("Administrative email change lost credentials or failed session revocation.");
+        if(changed.Username!="qa.changed@monclova.tecnm.mx" || changed.Email!=changed.Username
+            || changed.SessionVersion!=beforeEmailChange.SessionVersion+1) throw new Exception("Administrative email change failed identity sync or session revocation.");
         await Expect(await student.GetAsync("/api/auth/me"),HttpStatusCode.Unauthorized);
-        await Expect(await student.PostAsJsonAsync("/api/auth/login",new{username=changed.Username,password="QAIMP02"}),HttpStatusCode.OK);
+        await SsoTestAuth.SignInSeededAsync(factory,student,"qa.import2@monclova.tecnm.mx");
         var manual=await head.PostAsJsonAsync("/api/students",new StudentRequest(two.CareerId,"QAMANUAL01",null,"Manual","Prueba",null,null,InstitutionalEmail:"qa.manual@monclova.tecnm.mx"));
         await Expect(manual,HttpStatusCode.Created);
         var manualId=(await manual.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetInt64();
@@ -122,7 +117,7 @@ internal static class AccountImportChecks
         var connection=Environment.GetEnvironmentVariable("DOCUMENT_TEST_CONNECTION")!;
         await using(var failing=new TecNMDbContext(new DbContextOptionsBuilder<TecNMDbContext>().UseNpgsql(connection).AddInterceptors(new FailAccountSave()).Options))
         {
-            var service=new StudentImportsService(failing,new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{{"Storage:RootPath",Path.GetFullPath("tmp/pdf-qa/import-failure")}}).Build(),new StudentAccountsService(failing,new PasswordHasher<User>()));
+            var service=new StudentImportsService(failing,new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>{{"Storage:RootPath",Path.GetFullPath("tmp/pdf-qa/import-failure")}}).Build(),new StudentAccountsService(failing));
             var bytes=Excel(("QAFAIL01","qa.failure@monclova.tecnm.mx","Rollback"));
             var failed=await service.ImportExcelAsync(period,new FormFile(new MemoryStream(bytes),0,bytes.Length,"file","failure.xlsx"));
             if(failed.ImportedRecords!=0 || failed.FailedRecords!=1 || failed.Status!="failed") throw new Exception("Failed import row was reported as committed.");

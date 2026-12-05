@@ -27,7 +27,16 @@ Especificación canónica para la configuración estricta de secretos (`.env`), 
 | `Database__ReplicaFallbackSeconds` | No | Ventana de enfriamiento del fallback al primario en segundos (default `30`). |
 | `Jwt__SecretKey` | Sí | Llave simétrica HMAC-SHA256 de al menos 32 bytes UTF-8. |
 | `Cors__AllowedOrigin` | Sí | Lista de orígenes HTTPS absolutos o loopback local separados por coma/punto y coma. |
-| `FRONTEND_PORT` | No | Puerto publicado por Nginx (default `6070`). |
+| `FRONTEND_PORT` | No | Puerto HTTPS publicado por `frontend` (`nginx:alpine`, default `6070`). |
+| `TLS_CERTS_PATH` | No | Directorio local con `server.crt` y `server.key` montado `:ro` en `frontend` (default `./.docker/certs`). |
+| `TLS_TRUST_PATH` | No | Directorio local montado `:ro` en `backend` (`/etc/ssl/tecnm`) para CA institucional opcional (default `./.docker/trust`). |
+| `LOGIN_CONTROL_MODULE_ID` | Si SSO activo | UUID del módulo asignado por `TecNM_LoginControl`. |
+| `LOGIN_CONTROL_API_KEY` | Si SSO activo | Llave hexadecimal de 64 caracteres emitida por `TecNM_LoginControl` para `exchange` y `validate-session`. |
+| `LOGIN_CONTROL_PORTAL_URL`, `LOGIN_CONTROL_AUTHORIZE_URL`, `LOGIN_CONTROL_EXCHANGE_URL` | Si SSO activo | URLs HTTPS del entorno `TecNM_LoginControl`. |
+| `LOGIN_CONTROL_VALIDATE_SESSION_URL` | No | URL HTTPS de `POST /api/modules/validate-session` (si se omite, se deriva automáticamente desde `LOGIN_CONTROL_EXCHANGE_URL`). |
+| `LOGIN_CONTROL_TRUSTED_CA_CERT_PATH` | No | Ruta dentro del contenedor `backend` al archivo `.crt`/`.pem` de la CA institucional (Nivel 2 TLS, mutuamente excluyente con pinning). |
+| `LOGIN_CONTROL_PINNED_CERT_SHA256` | No | 1 o 2 huellas SHA-256 (64 hex, separadas por coma) del certificado de `TecNM_LoginControl` (Nivel 3 TLS para autofirmados). |
+| `VITE_LOGIN_CONTROL_URL` | No | URL pública del portal `TecNM_LoginControl` usada en la vista puente del frontend. |
 | `POSTGRES_REPLICA_PORT` | No | Puerto local en `127.0.0.1` de la réplica en `docker-compose.dev.yml` (default `5433`). |
 | `INTEGRATION_CLIENT_ENABLED` | No | Habilita cliente inicial de integración `X-Api-Key` (default `false`). |
 | `INTEGRATION_CLIENT_NAME` | Si habilitado | Identificador del cliente institucional. |
