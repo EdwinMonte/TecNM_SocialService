@@ -353,6 +353,7 @@ configure_env() {
     fi
     env_set "POSTGRES_DB" "$cur_pg_db"
     env_set "POSTGRES_USER" "$cur_pg_user"
+    env_set "ConnectionStrings__DefaultConnection" "Host=127.0.0.1;Port=15432;Database=${cur_pg_db};Username=${cur_pg_user};Password=${cur_pg_pass};Ssl Mode=Prefer"
   else
     if [[ "$NON_INTERACTIVE" -eq 0 ]] && is_placeholder "$cur_pg_pass"; then
       read -r -p "Host PostgreSQL 19 desde Docker [${cur_pg_host}]: " in_host
@@ -366,6 +367,9 @@ configure_env() {
       read -r -s -p "Contraseña PostgreSQL 19 (provista por el administrador): " in_pass
       echo ""
       [[ -n "$in_pass" ]] && env_set "POSTGRES_PASSWORD" "$in_pass"
+      local cli_host="${in_host:-$cur_pg_host}"
+      [[ "$cli_host" == "host.docker.internal" ]] && cli_host="127.0.0.1"
+      [[ -n "$in_pass" ]] && env_set "ConnectionStrings__DefaultConnection" "Host=${cli_host};Port=${in_port:-$cur_pg_port};Database=${in_db:-$cur_pg_db};Username=${in_user:-$cur_pg_user};Password=${in_pass};Ssl Mode=Prefer"
     fi
   fi
 
@@ -408,8 +412,9 @@ configure_env() {
     fi
   fi
 
-  if [[ "$DRY_RUN" -eq 0 ]] && grep -Eq '(CHANGE_ME|REPLACE_ME)' "$ENV_FILE"; then
-    echo "[ERROR] '${ENV_FILE}' aún contiene placeholders (CHANGE_ME / REPLACE_ME). Complétalos antes de continuar." >&2
+  if [[ "$DRY_RUN" -eq 0 ]] && grep -Ev '^[[:space:]]*#' "$ENV_FILE" | grep -Eq '(CHANGE_ME|REPLACE_ME)'; then
+    echo "[ERROR] '${ENV_FILE}' aún contiene placeholders (CHANGE_ME / REPLACE_ME) en variables activas:" >&2
+    grep -Ev '^[[:space:]]*#' "$ENV_FILE" | grep -En '(CHANGE_ME|REPLACE_ME)' | cut -d= -f1 >&2
     exit 1
   fi
 }
