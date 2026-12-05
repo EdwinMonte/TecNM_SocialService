@@ -65,6 +65,7 @@ docs/sources/
 
 # Archivos temporales, diagnósticos, respaldos y pruebas locales
 tmp/
+logs/
 local-data/
 backups/
 .docker/certs/

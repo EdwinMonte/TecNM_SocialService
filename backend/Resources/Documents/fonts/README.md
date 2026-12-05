@@ -1,5 +1,14 @@
-# Fuentes oficiales
+# Fuentes tipográficas para prellenado documental
 
-Configurar `Documents__FontsRootPath` con un directorio que contenga `arial.ttf` y `GOTHIC.TTF`, usando archivos cuya licencia permita su uso institucional. No se incluyen fuentes del sistema operativo en el repositorio.
+El motor PDF (`PDFsharp 6.2.4` / `OfficialFontResolver`) resuelve las familias `Arial` y `Century Gothic` en este orden de prioridad:
 
-Para comprobaciones locales: `DOCUMENT_TEST_FONTS=C:/Windows/Fonts`. La API no activa esta ruta automáticamente. Fuente ausente devuelve `409 documents.font_unavailable`.
+1. **Override institucional (opcional):** si `Documents__FontsRootPath` (`/app/document-fonts` en Docker) contiene `arial.ttf` o `GOTHIC.TTF` (búsqueda *case-insensitive*) con licencia institucional, se utilizan prioritariamente.
+2. **Fuentes open-source embebidas (cero configuración manual):**
+   - `Arial` → `LiberationSans-Regular.ttf` (instalada vía `font-liberation` en `backend/Dockerfile`) o `bundled/Arimo-Regular.ttf` (SIL OFL 1.1, métricamente compatible con Arial).
+   - `Century Gothic` → `bundled/Questrial-Regular.ttf` (SIL OFL 1.1, geométrica sans-serif TrueType `.ttf`).
+
+Para verificar las fuentes y el prellenado en cualquier entorno (sin base de datos):
+
+```bash
+docker compose run --rm --no-deps backend --check-fonts
+```

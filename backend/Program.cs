@@ -35,8 +35,41 @@ LoadDotEnv();
 
 const string ImportTemplatesArg = "--import-document-templates";
 const string ImportBrandingArg = "--import-document-branding";
-var builder = WebApplication.CreateBuilder(args.Where(arg => arg != ImportTemplatesArg && arg != ImportBrandingArg).ToArray());
+const string CheckFontsArg = "--check-fonts";
+var builder = WebApplication.CreateBuilder(args.Where(arg => arg != ImportTemplatesArg && arg != ImportBrandingArg && arg != CheckFontsArg).ToArray());
 var configuration = builder.Configuration;
+
+var fontsRoot = configuration["Documents:FontsRootPath"]
+    ?? Path.Combine(builder.Environment.ContentRootPath, "Resources", "Documents", "fonts");
+var bundledFontsRoot = Path.Combine(builder.Environment.ContentRootPath, "Resources", "Documents", "fonts", "bundled");
+var fontResolver = new OfficialFontResolver(fontsRoot, bundledFontsRoot);
+GlobalFontSettings.FontResolver ??= fontResolver;
+
+if (args.Contains(CheckFontsArg))
+{
+    var diagnostics = fontResolver.ValidateRequiredFonts(["Arial", "Century Gothic"]);
+    foreach (var d in diagnostics)
+    {
+        Console.WriteLine($"[OK] Fuente '{d.Family}' -> {d.FilePath} ({d.Source})");
+    }
+
+    var pdfSvc = new OfficialPdfService(builder.Environment, configuration);
+    var actBytes = pdfSvc.Generate("ss-individual-act", new Dictionary<string, object?>
+    {
+        ["actBody"] = "Prueba de verificación de fuentes tipográficas (Arial) en entorno de ejecución.",
+        ["actDate"] = "Monclova, Coahuila a 05 de diciembre de 2026.",
+        ["outreachAuthority"] = "Jefatura de Vinculación",
+        ["directorAuthority"] = "Dirección del Instituto"
+    });
+    var ppBytes = pdfSvc.Generate("pp-evaluation", new Dictionary<string, object?>
+    {
+        ["studentFullName"] = "Prueba de Verificación Tipográfica",
+        ["evaluationStartDate"] = new DateOnly(2026, 1, 12),
+        ["evaluationEndDate"] = new DateOnly(2026, 6, 12)
+    });
+    Console.WriteLine($"[OK] Prellenado verificado en memoria: ss-individual-act ({actBytes.Length} bytes), pp-evaluation ({ppBytes.Length} bytes).");
+    return;
+}
 
 var securityConfig = SecurityConfigurationValidator.Validate(configuration, builder.Environment);
 var connectionString = securityConfig.ConnectionString;
@@ -149,8 +182,6 @@ builder.Services.AddAntiforgery(options =>
     options.HeaderName = "X-CSRF-TOKEN";
     options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
 });
-GlobalFontSettings.FontResolver ??= new OfficialFontResolver(configuration["Documents:FontsRootPath"]
-    ?? Path.Combine(builder.Environment.ContentRootPath, "Resources", "Documents", "fonts"));
 builder.Services.AddScoped<DocumentsService>();
 builder.Services.AddScoped<SocialServiceService>();
 builder.Services.AddScoped<InternshipsService>();

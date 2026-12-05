@@ -71,7 +71,7 @@ Todos los servicios en `docker-compose.yml` definen `deploy.resources.limits` (`
 
 | Servicio | Contenedor | CPU Limit (default) | CPU Reservation | RAM Limit (default) | RAM Reservation | PIDs Limit | Tuning Adicional |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| `backend` | `tecnm_backend` | `1.0` (`BACKEND_CPU_LIMIT`) | `0.25` | `512M` (`BACKEND_MEMORY_LIMIT`) | `128M` | `128` | `DOTNET_GCHeapHardLimitPercent=75`, conecta a PostgreSQL 19 externo vía `host.docker.internal` |
+| `backend` | `tecnm_backend` | `1.0` (`BACKEND_CPU_LIMIT`) | `0.25` | `512M` (`BACKEND_MEMORY_LIMIT`) | `128M` | `128` | `DOTNET_GCHeapHardLimitPercent=75`, `font-liberation` + fuentes SIL OFL embebidas (`--check-fonts`), conecta a PostgreSQL 19 externo vía `host.docker.internal` |
 | `frontend` | `tecnm_frontend` | `0.5` (`FRONTEND_CPU_LIMIT`) | `0.10` | `128M` (`FRONTEND_MEMORY_LIMIT`) | `32M` | `64` | Nginx Alpine ligero (único puerto HTTPS `6070:443`) |
 | `cadvisor` *(perfil `monitoring`)* | `tecnm_cadvisor` | `0.25` | `0.05` | `128M` | `64M` | `64` | Solo `127.0.0.1:8081` |
 | `prometheus` *(perfil `monitoring`)* | `tecnm_prometheus` | `0.25` | `0.05` | `256M` | `64M` | `64` | Retención `15d`, solo `127.0.0.1:9090` |

@@ -111,10 +111,13 @@ Check(new SocialServiceCommitment().SignedAt is null && !new SocialServiceCommit
     Check(presence.ReleaseAllByConnection("conn-c").Contains("general"), "SignalR disconnect cleans up connection locks");
     Check(RealtimeGroups.Staff("social_service") == "staff:social_service" && RealtimeGroups.Staff("internship") == "staff:internship" && RealtimeGroups.Staff("general") == "staff:general", "SignalR group names isolate SS and PP domains");
 }
-var fonts = Environment.GetEnvironmentVariable("DOCUMENT_TEST_FONTS") ?? "C:/Windows/Fonts";
-if (Directory.Exists(fonts))
+var fonts = Environment.GetEnvironmentVariable("DOCUMENT_TEST_FONTS") ?? Path.GetFullPath("backend/Resources/Documents/fonts");
+var bundledFonts = Path.GetFullPath("backend/Resources/Documents/fonts/bundled");
+var resolver = new OfficialFontResolver(fonts, bundledFonts);
+var fontChecks = resolver.ValidateRequiredFonts(["Arial", "Century Gothic"]);
+Check(fontChecks.Count == 2, "Required PDF fonts (Arial and Century Gothic) must resolve with bundled OFL fallback");
 {
-    GlobalFontSettings.FontResolver = new OfficialFontResolver(fonts);
+    GlobalFontSettings.FontResolver = resolver;
     DateExtractionChecks.PdfChecks();
     var resources = Path.GetFullPath("backend/Resources/Documents");
     var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Documents:RootPath"] = resources }).Build();

@@ -1,5 +1,7 @@
 # Guía de Despliegue, PostgreSQL 19, HTTPS y Configuración Local
 
+> Para pruebas rápidas en un servidor personal con **Debian 13**, consultar también la guía paso a paso en [docs/operations/DEPLOY_DEBIAN13.md](file:///c:/Dev/tecnm-sspp/docs/operations/DEPLOY_DEBIAN13.md).
+
 ## 1. Arquitectura de 3 Escenarios (Sin Cambios de Código)
 
 El stack base en `docker-compose.yml` levanta **únicamente `backend` (`tecnm_backend`) y `frontend` (`tecnm_frontend`, Nginx HTTPS en `${FRONTEND_PORT:-6070}:443`)**. PostgreSQL 19 no corre en Docker en producción; el comportamiento cambia solo por `.env` y archivos Compose:
