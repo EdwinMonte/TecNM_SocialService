@@ -5,7 +5,7 @@ export const internshipsRoutes: RouteRecordRaw[] = [
     path: 'internships',
     name: 'internships-list',
     component: () => import('./views/InternshipsListView.vue'),
-    meta: { requiresAuth: true, roles: ['department_head', 'internship_coordinator'] },
+    meta: { requiresAuth: true, roles: ['admin', 'department_head', 'internship_coordinator'] },
   },
   {
     path: 'internships/my',

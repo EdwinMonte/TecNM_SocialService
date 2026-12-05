@@ -4,6 +4,7 @@ export type UserRole =
   | 'social_service_officer'
   | 'internship_coordinator'
   | 'department_head'
+  | 'admin'
 
 export interface UserResponse {
   id: number

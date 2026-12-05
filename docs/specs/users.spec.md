@@ -4,7 +4,7 @@
 
 ## Acceso
 
-Todo el módulo: exclusivo del rol `department_head`.
+Todo el módulo: `admin` y `department_head`. Jerarquía estricta: solo `admin` puede asignar/revocar el rol `admin` o modificar/desactivar/eliminar cuentas con rol `admin`.
 
 ## DTOs
 
@@ -57,7 +57,7 @@ interface RoleItem { id: number; name: string; description: string | null; }
 | `firstName` | Requerido, 1–100 |
 | `firstSurname` | Requerido, 1–70 |
 | `secondSurname` | Opcional, máx. 70 |
-| `roles` | Mínimo 1; valores de `roles.name` existentes (`default`, `student`, `social_service_officer`, `internship_coordinator`, `department_head`) |
+| `roles` | Mínimo 1; valores de `roles.name` existentes (`default`, `student`, `social_service_officer`, `internship_coordinator`, `department_head`, `admin`) |
 
 ## Endpoints
 
@@ -76,5 +76,6 @@ interface RoleItem { id: number; name: string; description: string | null; }
 - No existen contraseñas ni endpoints `/password`; la autenticación se realiza exclusivamente en `TecNM_LoginControl`.
 - Los roles se sincronizan reemplazando el conjunto completo en `user_roles` dentro de una transacción.
 - Cambiar correo, roles o estado activo incrementa `users.session_version` para forzar renovación/revocación de sesiones.
-- Un usuario `department_head` no puede desactivarse ni borrarse a sí mismo.
+- Un usuario `admin` o `department_head` no puede desactivarse, borrarse ni retirar su propio rol administrativo.
+- Un usuario `department_head` (sin rol `admin`) recibe `403` si intenta asignar/revocar el rol `admin` o modificar/desactivar/eliminar una cuenta con rol `admin`.
 - Borrado lógico de usuario no borra `students`; `students.user_id` queda intacto.

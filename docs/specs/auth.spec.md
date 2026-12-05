@@ -48,7 +48,7 @@ Todas las respuestas de `/auth/remote-login` incluyen `Cache-Control: no-store` 
    - Buscar primero en `users` por `external_id == user.id`.
    - Si no existe `external_id`, buscar coincidencia case-insensitive por `microsoftEmail` o `googleEmail` contra `email`, `username`, `microsoft_email` o `google_email`. Si coincide (ej. alumno previamente importado por Excel en el padrón), vincular `external_id` y conservar sus roles actuales.
    - Si no existe cuenta previa, crear `users` activa (`password_hash = NULL`) y asignar exclusivamente **`role_id = 1` (`default`)**.
-2. Ninguna cuenta nueva obtiene `department_head` de forma automática.
+2. Ninguna cuenta nueva obtiene `admin` ni `department_head` de forma automática.
 3. Si la cuenta local tiene `is_active = false`, rechazar sin emitir cookies (`302` a `/login?error=inactive_account`).
 
 ## Sesión, JWT y Revocación Central
@@ -63,6 +63,7 @@ Todas las respuestas de `/auth/remote-login` incluyen `Cache-Control: no-store` 
   - `3`: `social_service_officer`
   - `4`: `internship_coordinator`
   - `5`: `department_head`
+  - `6`: `admin` (Administrador del Sistema)
 - `OnTokenValidated` revalida en cada petición protegida:
   1. Cuenta activa, `sv == session_version` y roles vigentes desde PostgreSQL.
   2. Cuando `LoginControl` está configurado, consulta `POST /api/modules/validate-session` con `Authorization: Bearer <ApiKey>` y `{ moduleId, userId, sessionId, expiresAt }` (fail-closed: únicamente `204 No Content` permite continuar; `401`, sesión revocada, módulo/asignación deshabilitada o error de red rechazan con `401`).

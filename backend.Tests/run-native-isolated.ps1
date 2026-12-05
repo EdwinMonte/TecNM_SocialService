@@ -1,4 +1,4 @@
-param([string]$PostgresBin = 'C:/Program Files/PostgreSQL/18/bin', [string]$BaselineRevision = '064032c2850ed6fd1bbf5bb9d65e9a363e48586a')
+param([string]$PostgresBin = 'C:/Program Files/PostgreSQL/19/bin', [string]$BaselineRevision = '064032c2850ed6fd1bbf5bb9d65e9a363e48586a')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $testRoot = Join-Path $projectRoot 'tmp/document-checks'
@@ -39,6 +39,7 @@ try {
     Invoke-TestSql (Get-Content database/migrations/20261127_unify_admin_into_department_head.sql -Raw)
     Invoke-TestSql (Get-Content database/migrations/20261129_institutional_logical_keys.sql -Raw)
     Invoke-TestSql (Get-Content database/migrations/20261130_database_audit_triggers.sql -Raw)
+    Invoke-TestSql (Get-Content database/migrations/20261205_restore_admin_role.sql -Raw)
     $env:DOCUMENT_TEST_CONNECTION = "Host=127.0.0.1;Port=$port;Database=document_checks;Username=postgres;Timeout=3"
     dotnet run --project backend.Tests/TecNM.DocumentChecks.csproj --verbosity quiet
     if ($LASTEXITCODE -ne 0) { throw 'Fallaron las comprobaciones.' }

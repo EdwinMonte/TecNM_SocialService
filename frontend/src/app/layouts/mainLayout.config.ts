@@ -22,6 +22,7 @@ export const ROLE_LABELS: Record<string, string> = {
   social_service_officer: 'Encargado(a) de Servicio Social',
   internship_coordinator: 'Coordinador(a) de Prácticas Prof.',
   department_head: 'Jefatura de Vinculación',
+  admin: 'Administrador',
   student: 'Portal del Estudiante',
 }
 
@@ -35,7 +36,7 @@ export function getRoleDisplayLabel(roles: string[]): string {
 export function getSidebarNavigationForRoles(roles: string[]): NavigationItem[] {
   const isSSOfficer = roles.includes('social_service_officer')
   const isPPCoord = roles.includes('internship_coordinator')
-  const isDeptHead = roles.includes('department_head')
+  const isDeptHead = roles.includes('admin') || roles.includes('department_head')
   const isStudent = roles.includes('student')
   const isStaff = isSSOfficer || isPPCoord || isDeptHead
 

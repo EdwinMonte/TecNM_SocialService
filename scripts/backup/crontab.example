@@ -1,17 +1,15 @@
 # ============================================================================
 # Plantilla cron para Linux — Respaldos Automatizados y Simulacro DR TecNM SSPP
+# Motor: PostgreSQL 19 Nativo en Servidor Institucional (modo logical)
 # Instalar con: crontab -e  (ajustar PROJECT_DIR y BACKUP_DIR)
 # ============================================================================
-SHELL=/bin/sh
-PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+SHELL=/bin/bash
+PATH=/usr/lib/postgresql/19/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 PROJECT_DIR=/opt/tecnm-sspp
 BACKUP_DIR=/var/backups/tecnm-sspp
 
-# Respaldo físico completo + storage_data (Domingos 02:00)
-0 2 * * 0 cd "$PROJECT_DIR" && ./scripts/backup/backup-db.sh --mode full --backup-dir "$BACKUP_DIR" >> "$BACKUP_DIR/backup.log" 2>&1
+# Respaldo lógico diario de POSTGRES_DB + storage_data (02:00)
+0 2 * * * cd "$PROJECT_DIR" && ./scripts/backup/backup-db.sh --mode logical --backup-dir "$BACKUP_DIR" >> "$BACKUP_DIR/backup.log" 2>&1
 
-# Respaldo físico incremental + storage_data (Lunes a Sábado 02:00)
-0 2 * * 1-6 cd "$PROJECT_DIR" && ./scripts/backup/backup-db.sh --mode incremental --backup-dir "$BACKUP_DIR" >> "$BACKUP_DIR/backup.log" 2>&1
-
-# Simulacro mensual de restauración DR en contenedor aislado (Día 1 a las 03:30)
+# Simulacro mensual de restauración DR en contenedor aislado postgres:19-alpine (Día 1 a las 03:30)
 30 3 1 * * cd "$PROJECT_DIR" && ./scripts/backup/verify-backup.sh --backup-dir "$BACKUP_DIR" >> "$BACKUP_DIR/dr-verify.log" 2>&1

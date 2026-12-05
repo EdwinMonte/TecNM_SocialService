@@ -2,6 +2,8 @@
 
 Contrato vigente; prevalece sobre permisos contradictorios de contratos anteriores.
 
+> **Rol `admin` (Administrador del Sistema):** comparte el 100% de los permisos de gestión y consulta de `department_head` (sin retirar ningún permiso a `department_head`), respeta la restricción de que el personal no carga formatos propios del alumno, posee jerarquía sobre el rol `admin` en `/api/users` y tiene acceso exclusivo a la **Auditoría de Registros** (`GET /api/audit-logs/records`).
+
 Padrón: jefe de Vinculación (`department_head`), encargado SS (`social_service_officer`) y coordinador PP (`internship_coordinator`) pueden registrar alumnos manualmente y descargar la plantilla vacía. La importación masiva por Excel (`POST /api/student-imports` y consulta de lotes) está habilitada para `department_head` y `social_service_officer`. La edición global y administración de cuentas son exclusivas de `department_head`. La exportación del listado usa exclusivamente los datos autorizados por `GET /api/students`, aplicando filtros y todas las páginas.
 
 - SS consulta y aprueba únicamente expedientes y documentos SS; PP únicamente PP. Aplicar alcance a listados, detalles, PDF, historial, seguimiento y PNC antes de paginar.

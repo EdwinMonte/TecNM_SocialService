@@ -10,7 +10,8 @@ VALUES
     (2, 'student', 'Estudiante / Prestador de SS / Practicante'),
     (3, 'social_service_officer', 'Encargado(a) de Servicio Social'),
     (4, 'internship_coordinator', 'Coordinador(a) de Prácticas Profesionales'),
-    (5, 'department_head', 'Jefe(a) de División de Gestión Tecnológica y Vinculación')
+    (5, 'department_head', 'Jefe(a) de División de Gestión Tecnológica y Vinculación'),
+    (6, 'admin', 'Administrador del Sistema')
 ON CONFLICT (name) WHERE deleted_at IS NULL DO UPDATE SET
     description = EXCLUDED.description;
 
@@ -52,6 +53,16 @@ VALUES
         'Rocío',
         'Mendoza',
         'Riojas',
+        true
+    ),
+    (
+        11,
+        'admin.sistema',
+        'admin.sspp@monclova.tecnm.mx',
+        'AQAAAAIAAYagAAAAEIr5sN4qIlQg9nbMvyG/Ber0Le6W9Gg8Bt2Ej4uha46Bx7kn/1vJ0MbMx84IKWUhTQ==',
+        'Administrador',
+        'Sistema',
+        'SSPP',
         true
     ),
 
@@ -137,6 +148,7 @@ CROSS JOIN roles r
 WHERE (u.username = 'encargado.ss' AND r.name = 'social_service_officer')
    OR (u.username = 'coord.practicas' AND r.name = 'internship_coordinator')
    OR (u.username = 'jefa.vinculacion' AND r.name = 'department_head')
+   OR (u.username = 'admin.sistema' AND r.name = 'admin')
    OR (u.username IN (
         'l23050363@monclova.tecnm.mx',
         'l22050114@monclova.tecnm.mx',

@@ -1,10 +1,10 @@
-param([string]$BaselineRevision = '064032c2850ed6fd1bbf5bb9d65e9a363e48586a')
+param([string]$BaselineRevision = '064032c2850ed6fd1bbf5bb9d65e9a363e48586a', [string]$PostgresImage = 'postgres:19-alpine')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 Push-Location $projectRoot
 $containerName = 'tecnm-document-checks-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
 try {
-    docker run --detach --rm --name $containerName --env POSTGRES_PASSWORD=document-checks-local --env POSTGRES_DB=document_checks --publish 127.0.0.1::5432 postgres:18-alpine | Out-Null
+    docker run --detach --rm --name $containerName --env POSTGRES_PASSWORD=document-checks-local --env POSTGRES_DB=document_checks --publish 127.0.0.1::5432 $PostgresImage | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'No se pudo crear el PostgreSQL temporal.' }
     $ready = $false
     for ($attempt = 0; $attempt -lt 30; $attempt++) {
@@ -44,6 +44,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Falló la migración de triggers de auditoría." }
     Get-Content database/migrations/20261201_logincontrol_sso_and_default_role.sql -Raw | docker exec -i $containerName psql -U postgres -d document_checks -q -v ON_ERROR_STOP=1
     if ($LASTEXITCODE -ne 0) { throw "Falló la migración SSO y rol default." }
+    Get-Content database/migrations/20261205_restore_admin_role.sql -Raw | docker exec -i $containerName psql -U postgres -d document_checks -q -v ON_ERROR_STOP=1
+    if ($LASTEXITCODE -ne 0) { throw "Falló la migración de restauración del rol admin." }
     $mapping = docker port $containerName 5432
     $port = ($mapping -split ':')[-1]
     $env:DOCUMENT_TEST_CONNECTION = "Host=127.0.0.1;Port=$port;Database=document_checks;Username=postgres;Password=document-checks-local;Timeout=3"

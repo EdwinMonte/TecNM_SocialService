@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { problemMessage } from '../../../shared/api/problemDetails'
 import {
   UiAlert,
@@ -51,11 +51,21 @@ const form = reactive({
   roles: ['default'] as string[],
 })
 
+const isCallerAdmin = computed(() => Boolean(sessionUser.value?.roles.includes('admin')))
+const assignableRoles = computed(() =>
+  isCallerAdmin.value ? roles.value : roles.value.filter((r) => r.name !== 'admin'),
+)
+
+function isProtectedAdminAccount(item: UserListItem): boolean {
+  return !isCallerAdmin.value && item.roles.includes('admin')
+}
+
 function roleLabel(roleName: string): string {
   return ROLE_LABELS[roleName] ?? roleName
 }
 
-function roleTone(roleName: string): 'info' | 'warning' | 'success' | 'purple' {
+function roleTone(roleName: string): 'info' | 'warning' | 'success' | 'purple' | 'danger' {
+  if (roleName === 'admin') return 'danger'
   if (roleName === 'department_head') return 'purple'
   if (roleName === 'default') return 'warning'
   if (roleName === 'student') return 'success'
@@ -257,14 +267,19 @@ onMounted(() => {
               </td>
               <td>
                 <div class="row-actions">
-                  <UiButton size="sm" variant="secondary" @click="openEdit(item)">
+                  <UiButton
+                    size="sm"
+                    variant="secondary"
+                    :disabled="isProtectedAdminAccount(item)"
+                    @click="openEdit(item)"
+                  >
                     Editar roles
                   </UiButton>
                   <UiButton
                     v-if="item.id !== sessionUser?.id"
                     size="sm"
                     variant="secondary"
-                    :disabled="isSaving"
+                    :disabled="isSaving || isProtectedAdminAccount(item)"
                     @click="toggleStatus(item)"
                   >
                     {{ item.isActive ? 'Desactivar' : 'Activar' }}
@@ -316,7 +331,7 @@ onMounted(() => {
         </UiField>
         <fieldset class="roles-fieldset">
           <legend>Roles asignados</legend>
-          <label v-for="r in roles" :key="r.id" class="role-option">
+          <label v-for="r in assignableRoles" :key="r.id" class="role-option">
             <input
               type="checkbox"
               :checked="form.roles.includes(r.name)"

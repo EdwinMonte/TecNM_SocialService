@@ -24,6 +24,7 @@ public static class SecurityConfigurationValidator
         "TecNM_SSPP_Secret_Key_Dev_2026",
         "dev-tecnm-sspp-integration-key-2026",
         "CHANGE_ME",
+        "REPLACE_ME",
         "reemplazar_con",
         "tu_password_aqui"
     ];

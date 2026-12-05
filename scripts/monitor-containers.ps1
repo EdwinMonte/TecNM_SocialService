@@ -2,7 +2,7 @@
 param(
     [double]$CpuThreshold = 85.0,
     [double]$MemThreshold = 85.0,
-    [string[]]$Containers = @("tecnm_postgres", "tecnm_postgres_replica", "tecnm_backend", "tecnm_frontend")
+    [string[]]$Containers = @("tecnm_backend", "tecnm_frontend")
 )
 
 $ErrorActionPreference = "Stop"

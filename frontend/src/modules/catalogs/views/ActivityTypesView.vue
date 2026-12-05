@@ -34,7 +34,7 @@ import {
 import type { ActivityAppliesTo, ActivityType } from '../types/careers'
 
 const canWrite = computed(() =>
-  hasRole('department_head', 'social_service_officer', 'internship_coordinator'),
+  hasRole('admin', 'department_head', 'social_service_officer', 'internship_coordinator'),
 )
 
 const appliesLabels: Record<ActivityAppliesTo, string> = {

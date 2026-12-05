@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Proyecto: TecNM SSPP (Servicio Social y Prácticas Profesionales)
 -- Archivo: database/design/schema.sql
--- Motor Objetivo: PostgreSQL 18+
+-- Motor Objetivo: PostgreSQL 19+
 --
 -- Estándares Técnicos Aplicados:
 --   1. Idioma: Inglés técnico para todas las entidades, columnas y constraints.
@@ -28,6 +28,7 @@ BEGIN;
 -- 1. ELIMINACIÓN DE TABLAS EN ORDEN INVERSO DE DEPENDENCIAS (IDEMPOTENCIA)
 -- ============================================================================
 DROP VIEW IF EXISTS vw_student_social_service_follow_up;
+DROP TABLE IF EXISTS schema_migrations CASCADE;
 DROP TABLE IF EXISTS audit_logs CASCADE;
 DROP TABLE IF EXISTS distributed_transaction_logs CASCADE;
 DROP TABLE IF EXISTS social_service_follow_up_reviews CASCADE;
@@ -1357,7 +1358,7 @@ CREATE TABLE audit_logs (
     db_user varchar(128) NOT NULL DEFAULT session_user,
     client_addr inet NULL DEFAULT inet_client_addr(),
     application_name varchar(128) NULL DEFAULT current_setting('application_name', true),
-    transaction_id bigint NOT NULL DEFAULT txid_current(),
+    transaction_id bigint NOT NULL DEFAULT pg_current_xact_id()::text::bigint,
     request_id varchar(64) NULL,
     old_values jsonb NULL,
     new_values jsonb NULL,
@@ -1506,7 +1507,7 @@ BEGIN
     ) VALUES (
         CURRENT_TIMESTAMP, TG_TABLE_NAME, v_operation, v_record_id, v_record_pk,
         v_actor_user_id, v_actor_username, v_actor_email, session_user, inet_client_addr(),
-        NULLIF(current_setting('application_name', true), ''), txid_current(), v_request_id,
+        NULLIF(current_setting('application_name', true), ''), pg_current_xact_id()::text::bigint, v_request_id,
         v_diff_old, v_diff_new, v_changed_fields
     );
 
@@ -1538,5 +1539,15 @@ BEGIN
     END LOOP;
 END
 $$;
+
+-- ----------------------------------------------------------------------------
+-- Tabla: schema_migrations (control de migraciones SQL aplicadas)
+-- ----------------------------------------------------------------------------
+CREATE TABLE schema_migrations (
+    filename varchar(255) PRIMARY KEY,
+    checksum_sha256 char(64) NOT NULL,
+    applied_at timestamp with time zone NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    applied_by varchar(128) NOT NULL DEFAULT session_user
+);
 
 COMMIT;

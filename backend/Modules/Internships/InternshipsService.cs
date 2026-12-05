@@ -1400,7 +1400,7 @@ public sealed class InternshipsService(
     }
 
     private bool IsInternshipStaff() =>
-        currentUser.IsInRole("department_head") || currentUser.IsInRole("internship_coordinator");
+        currentUser.IsInRole("admin") || currentUser.IsInRole("department_head") || currentUser.IsInRole("internship_coordinator");
 
     private void EnsureCanViewTramite(Internship entity)
     {

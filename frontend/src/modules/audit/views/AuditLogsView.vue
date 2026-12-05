@@ -9,8 +9,50 @@ import {
   UiCard,
   UiDialog,
 } from '../../../shared/components'
-import { getAuditLogs } from '../api/auditApi'
-import type { AuditLogItem, AuditOperation } from '../types/audit'
+import { getAuditLogs, getAuditRecords } from '../api/auditApi'
+import { hasRole } from '../../../shared/composables/useSession'
+import type {
+  AuditActorRef,
+  AuditLogItem,
+  AuditOperation,
+  AuditRecordItem,
+  AuditRecordStatus,
+} from '../types/audit'
+
+const isAdmin = computed(() => hasRole('admin'))
+const activeTab = ref<'events' | 'records'>('events')
+
+const RECORD_ENTITY_OPTIONS = [
+  { value: 'students', label: 'Alumnos (students)' },
+  { value: 'users', label: 'Usuarios (users)' },
+  { value: 'companies', label: 'Empresas (companies)' },
+  { value: 'agreements', label: 'Convenios (agreements)' },
+  { value: 'social_services', label: 'Servicio Social (social_services)' },
+  { value: 'internships', label: 'Prácticas Profesionales (internships)' },
+  { value: 'expedient_documents', label: 'Documentos (expedient_documents)' },
+  { value: 'non_conformances', label: 'Calidad / PNC (non_conformances)' },
+  { value: 'careers', label: 'Carreras (careers)' },
+  { value: 'academic_periods', label: 'Periodos Académicos (academic_periods)' },
+  { value: 'activity_types', label: 'Tipos de Actividad (activity_types)' },
+  { value: 'social_service_programs', label: 'Programas SS (social_service_programs)' },
+  { value: 'institutional_authorities', label: 'Autoridades (institutional_authorities)' },
+  { value: 'document_series', label: 'Series de Folio (document_series)' },
+] as const
+
+const recordItems = ref<AuditRecordItem[]>([])
+const recordsLoading = ref(false)
+const recordsError = ref('')
+const recordEntity = ref<string>('students')
+const recordStatus = ref<AuditRecordStatus>('all')
+const recordSearch = ref('')
+const recordPage = ref(1)
+const recordPageSize = ref(15)
+const recordTotalCount = ref(0)
+const recordTotalPages = ref(1)
+let recordRequestId = 0
+let recordDebounce: ReturnType<typeof setTimeout> | null = null
+const tableNameFilter = ref('')
+const recordPkFilter = ref('')
 
 const MODULE_OPTIONS = [
   { value: '', label: 'Todos los módulos' },
@@ -165,6 +207,8 @@ async function fetchLogs(): Promise<void> {
       pageSize: pageSize.value,
       search: searchQuery.value,
       module: selectedModule.value,
+      tableName: tableNameFilter.value,
+      recordPk: recordPkFilter.value,
       operation: selectedOperation.value,
       actor: actorFilter.value,
       from: buildIsoBoundary(dateFrom.value, false),
@@ -200,12 +244,66 @@ function setOperationQuickFilter(op: AuditOperation | ''): void {
 function clearFilters(): void {
   searchQuery.value = ''
   selectedModule.value = ''
+  tableNameFilter.value = ''
+  recordPkFilter.value = ''
   selectedOperation.value = ''
   actorFilter.value = ''
   dateFrom.value = ''
   dateTo.value = ''
   page.value = 1
   void fetchLogs()
+}
+
+function formatActorRef(actor: AuditActorRef | null): string {
+  if (!actor) return 'Sistema / N/D'
+  return actor.fullName || actor.username || actor.email
+}
+
+async function fetchRecords(): Promise<void> {
+  if (!isAdmin.value) return
+  const reqId = ++recordRequestId
+  recordsLoading.value = true
+  recordsError.value = ''
+  try {
+    const res = await getAuditRecords({
+      entity: recordEntity.value,
+      status: recordStatus.value,
+      search: recordSearch.value,
+      page: recordPage.value,
+      pageSize: recordPageSize.value,
+    })
+    if (reqId !== recordRequestId) return
+    recordItems.value = res.items
+    recordTotalCount.value = res.totalItems
+    recordTotalPages.value = Math.max(1, res.totalPages)
+  } catch (error) {
+    if (reqId !== recordRequestId) return
+    recordsError.value = problemMessage(error, 'No se pudo cargar la auditoría de registros.')
+  } finally {
+    if (reqId === recordRequestId) recordsLoading.value = false
+  }
+}
+
+function openRecordHistory(rec: AuditRecordItem): void {
+  selectedModule.value = ''
+  selectedOperation.value = ''
+  searchQuery.value = ''
+  actorFilter.value = ''
+  dateFrom.value = ''
+  dateTo.value = ''
+  tableNameFilter.value = rec.tableName
+  recordPkFilter.value = String(rec.id)
+  page.value = 1
+  activeTab.value = 'events'
+  void fetchLogs()
+}
+
+function switchTab(tab: 'events' | 'records'): void {
+  if (tab === 'records' && !isAdmin.value) return
+  activeTab.value = tab
+  if (tab === 'records' && recordItems.value.length === 0) {
+    void fetchRecords()
+  }
 }
 
 function openDetail(row: AuditLogItem): void {
@@ -229,8 +327,21 @@ onMounted(() => {
   void fetchLogs()
 })
 
+watch([recordEntity, recordStatus, recordPageSize], () => {
+  recordPage.value = 1
+  if (activeTab.value === 'records') void fetchRecords()
+})
+watch(recordSearch, () => {
+  recordPage.value = 1
+  if (recordDebounce) clearTimeout(recordDebounce)
+  recordDebounce = setTimeout(() => {
+    if (activeTab.value === 'records') void fetchRecords()
+  }, 280)
+})
+
 onBeforeUnmount(() => {
   if (debounceTimer) clearTimeout(debounceTimer)
+  if (recordDebounce) clearTimeout(recordDebounce)
 })
 </script>
 
@@ -246,8 +357,35 @@ onBeforeUnmount(() => {
         <div class="title-row">
           <h1 class="exec-title">Bitácora de Auditoría</h1>
           <div class="header-actions">
-            <UiButton variant="secondary" size="sm" :disabled="isLoading" @click="fetchLogs">
-              {{ isLoading ? 'Sincronizando...' : 'Sincronizar' }}
+            <div v-if="isAdmin" class="audit-tabs" role="tablist" aria-label="Vistas de auditoría">
+              <button
+                type="button"
+                role="tab"
+                class="audit-tab"
+                :class="{ 'audit-tab--active': activeTab === 'events' }"
+                :aria-selected="activeTab === 'events'"
+                @click="switchTab('events')"
+              >
+                Bitácora de Eventos
+              </button>
+              <button
+                type="button"
+                role="tab"
+                class="audit-tab"
+                :class="{ 'audit-tab--active': activeTab === 'records' }"
+                :aria-selected="activeTab === 'records'"
+                @click="switchTab('records')"
+              >
+                Auditoría de Registros
+              </button>
+            </div>
+            <UiButton
+              variant="secondary"
+              size="sm"
+              :disabled="activeTab === 'events' ? isLoading : recordsLoading"
+              @click="activeTab === 'events' ? fetchLogs() : fetchRecords()"
+            >
+              {{ (activeTab === 'events' ? isLoading : recordsLoading) ? 'Sincronizando...' : 'Sincronizar' }}
             </UiButton>
           </div>
         </div>
@@ -304,7 +442,7 @@ onBeforeUnmount(() => {
     </UiAlert>
 
     <!-- Bandeja Principal Fija a 100dvh sin Scroll Exterior -->
-    <UiCard class="tray-card">
+    <UiCard v-if="activeTab === 'events'" class="tray-card">
       <!-- Barra de Filtros Compacta -->
       <div class="filters-bar">
         <div class="filter-field filter-field--search">
@@ -508,6 +646,119 @@ onBeforeUnmount(() => {
       </footer>
     </UiCard>
 
+    <UiCard v-if="isAdmin && activeTab === 'records'" class="tray-card">
+      <div class="filters-bar">
+        <div class="filter-field filter-field--module">
+          <label for="audit-record-entity" class="filter-label">Tabla / Entidad</label>
+          <select id="audit-record-entity" v-model="recordEntity" class="compact-input">
+            <option v-for="opt in RECORD_ENTITY_OPTIONS" :key="opt.value" :value="opt.value">
+              {{ opt.label }}
+            </option>
+          </select>
+        </div>
+
+        <div class="filter-field filter-field--op">
+          <label for="audit-record-status" class="filter-label">Estado</label>
+          <select id="audit-record-status" v-model="recordStatus" class="compact-input">
+            <option value="all">Todos (incl. borrados)</option>
+            <option value="active">Solo activos</option>
+            <option value="deleted">Solo eliminados lógicamente</option>
+          </select>
+        </div>
+
+        <div class="filter-field filter-field--search">
+          <label for="audit-record-search" class="filter-label">Buscar registro</label>
+          <input
+            id="audit-record-search"
+            v-model="recordSearch"
+            type="search"
+            class="compact-input"
+            placeholder="ID, matrícula, nombre, RFC, folio o correo..."
+          />
+        </div>
+      </div>
+
+      <UiAlert v-if="recordsError" tone="danger" class="compact-alert">{{ recordsError }}</UiAlert>
+
+      <div class="table-viewport" tabindex="0" role="region" aria-label="Auditoría de registros">
+        <table class="audit-table">
+          <thead>
+            <tr>
+              <th scope="col">ID / REGISTRO</th>
+              <th scope="col">ESTADO</th>
+              <th scope="col">CREACIÓN (created_at / by)</th>
+              <th scope="col">ACTUALIZACIÓN (updated_at / by)</th>
+              <th scope="col">BORRADO LÓGICO (deleted_at / by)</th>
+              <th scope="col">ACCIONES</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-if="recordsLoading">
+              <td colspan="6" class="empty-cell">Cargando auditoría de registros...</td>
+            </tr>
+            <tr v-else-if="recordItems.length === 0">
+              <td colspan="6" class="empty-cell">No se encontraron registros para el filtro actual.</td>
+            </tr>
+            <tr v-for="rec in recordItems" :key="`${rec.tableName}-${rec.id}`">
+              <td>
+                <div class="mono-text">#{{ rec.id }} · {{ rec.label }}</div>
+                <div v-if="rec.secondaryLabel" class="subtle-text">{{ rec.secondaryLabel }}</div>
+              </td>
+              <td>
+                <UiBadge :tone="rec.isDeleted ? 'warning' : 'success'">
+                  {{ rec.isDeleted ? 'Eliminado' : 'Activo' }}
+                </UiBadge>
+              </td>
+              <td>
+                <div class="mono-text">{{ formatDateTime(rec.createdAt) }}</div>
+                <div class="subtle-text">{{ formatActorRef(rec.createdBy) }}</div>
+              </td>
+              <td>
+                <div class="mono-text">{{ formatDateTime(rec.updatedAt) }}</div>
+                <div class="subtle-text">{{ formatActorRef(rec.updatedBy) }}</div>
+              </td>
+              <td>
+                <template v-if="rec.deletedAt">
+                  <div class="mono-text">{{ formatDateTime(rec.deletedAt) }}</div>
+                  <div class="subtle-text">{{ formatActorRef(rec.deletedBy) }}</div>
+                </template>
+                <span v-else class="subtle-text">—</span>
+              </td>
+              <td>
+                <UiButton variant="secondary" size="sm" @click="openRecordHistory(rec)">
+                  Ver historial
+                </UiButton>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <footer class="pagination-bar">
+        <span class="subtle-text">
+          Página {{ recordPage }} de {{ recordTotalPages }} ({{ recordTotalCount }} registros)
+        </span>
+        <div class="pagination-controls">
+          <UiButton
+            variant="secondary"
+            size="sm"
+            :disabled="recordPage <= 1 || recordsLoading"
+            @click="recordPage--; fetchRecords()"
+          >
+            Anterior
+          </UiButton>
+          <UiButton
+            variant="secondary"
+            size="sm"
+            :disabled="recordPage >= recordTotalPages || recordsLoading"
+            @click="recordPage++; fetchRecords()"
+          >
+            Siguiente
+          </UiButton>
+        </div>
+      </footer>
+    </UiCard>
+
     <!-- Modal Compacto de Detalle del Evento -->
     <UiDialog v-model="detailOpen" title="Detalle del evento de auditoría" size="lg">
       <div v-if="selectedLog" class="audit-detail">
@@ -623,6 +874,38 @@ onBeforeUnmount(() => {
   min-height: 0;
   overflow: hidden;
   padding: 2px 2px 0 !important;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.audit-tabs {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.18rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+  background: var(--surface-subtle, rgba(148, 163, 184, 0.08));
+}
+
+.audit-tab {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.3rem 0.65rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.audit-tab--active {
+  background: var(--color-primary, #1b396a);
+  color: #fff;
 }
 
 .exec-header {
@@ -1192,7 +1475,39 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 640px) {
-  .exec-header {
+  .header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.audit-tabs {
+  display: inline-flex;
+  gap: 0.25rem;
+  padding: 0.18rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle, rgba(148, 163, 184, 0.28));
+  background: var(--surface-subtle, rgba(148, 163, 184, 0.08));
+}
+
+.audit-tab {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.3rem 0.65rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.audit-tab--active {
+  background: var(--color-primary, #1b396a);
+  color: #fff;
+}
+
+.exec-header {
     flex-direction: column;
     align-items: stretch;
   }

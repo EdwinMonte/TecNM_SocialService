@@ -411,7 +411,7 @@ public sealed class DocumentsService(
         }
 
         // Restricción por rol si no es department_head
-        var isDeptHead = currentUser.IsInRole("department_head");
+        var isDeptHead = (currentUser.IsInRole("admin") || currentUser.IsInRole("department_head"));
         var isSsOfficer = currentUser.IsInRole("social_service_officer");
         var isIntCoord = currentUser.IsInRole("internship_coordinator");
 
@@ -488,7 +488,7 @@ public sealed class DocumentsService(
 
     private async Task EnsureEvidenceOwnerAsync(long studentId, string type, string code, CancellationToken ct)
     {
-        if (type == "internship" && code == "CA" && (currentUser.IsInRole("department_head") || currentUser.IsInRole("internship_coordinator"))) return;
+        if (type == "internship" && code == "CA" && ((currentUser.IsInRole("admin") || currentUser.IsInRole("department_head")) || currentUser.IsInRole("internship_coordinator"))) return;
         if (!currentUser.IsInRole("student") || !await dbContext.Students.AnyAsync(s => s.Id == studentId && s.UserId == currentUser.Id, ct))
             throw new AppException(403, "documents.upload_forbidden", "Solo el alumno propietario puede modificar esta evidencia.");
     }
@@ -539,7 +539,7 @@ public sealed class DocumentsService(
 
     private void EnsureCanReviewTramiteType(string tramiteType)
     {
-        if (currentUser.IsInRole("department_head"))
+        if ((currentUser.IsInRole("admin") || currentUser.IsInRole("department_head")))
         {
             return;
         }

@@ -4,12 +4,12 @@ groups:
       - alert: ContainerHighMemoryUsage
         expr: |
           (
-            container_memory_working_set_bytes{name=~"tecnm_(postgres|postgres_replica|backend|frontend)"}
+            container_memory_working_set_bytes{name=~"tecnm_(backend|frontend)"}
             /
-            container_spec_memory_limit_bytes{name=~"tecnm_(postgres|postgres_replica|backend|frontend)"}
+            container_spec_memory_limit_bytes{name=~"tecnm_(backend|frontend)"}
           ) * 100 > 85
           and
-          container_spec_memory_limit_bytes{name=~"tecnm_(postgres|postgres_replica|backend|frontend)"} > 0
+          container_spec_memory_limit_bytes{name=~"tecnm_(backend|frontend)"} > 0
         for: 2m
         labels:
           severity: warning
@@ -20,12 +20,12 @@ groups:
       - alert: ContainerHighCpuUsage
         expr: |
           (
-            rate(container_cpu_usage_seconds_total{name=~"tecnm_(postgres|postgres_replica|backend|frontend)"}[2m])
+            rate(container_cpu_usage_seconds_total{name=~"tecnm_(backend|frontend)"}[2m])
             /
             (
-              container_spec_cpu_quota{name=~"tecnm_(postgres|postgres_replica|backend|frontend)"}
+              container_spec_cpu_quota{name=~"tecnm_(backend|frontend)"}
               /
-              container_spec_cpu_period{name=~"tecnm_(postgres|postgres_replica|backend|frontend)"}
+              container_spec_cpu_period{name=~"tecnm_(backend|frontend)"}
             )
           ) * 100 > 85
         for: 5m
@@ -37,13 +37,11 @@ groups:
 
       - alert: ContainerDown
         expr: |
-          absent(container_last_seen{name="tecnm_postgres"})
-          or absent(container_last_seen{name="tecnm_postgres_replica"})
-          or absent(container_last_seen{name="tecnm_backend"})
+          absent(container_last_seen{name="tecnm_backend"})
           or absent(container_last_seen{name="tecnm_frontend"})
         for: 1m
         labels:
           severity: critical
         annotations:
           summary: "Contenedor base de TecNM SSPP sin métricas"
-          description: "Uno de los contenedores base (tecnm_postgres, tecnm_backend o tecnm_frontend) no reporta métricas a cAdvisor."
+          description: "Uno de los contenedores base (tecnm_backend o tecnm_frontend) no reporta métricas a cAdvisor."

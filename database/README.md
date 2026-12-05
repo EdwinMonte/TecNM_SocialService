@@ -6,9 +6,11 @@ Este directorio centraliza los recursos y especificaciones de base de datos del 
 
 | Subcarpeta | Estado | Propósito | Reglas de Uso |
 | :--- | :--- | :--- | :--- |
-| [`design/`](./design/) | **Borrador en curso** | Nuevo diseño relacional para PostgreSQL enfocado en los módulos del TecNM SSPP. | Espacio de trabajo activo para documentar tablas, relaciones y scripts de esquema en evolución. |
-| [`seed/`](./seed/) | **Desarrollo local** | Datos iniciales y semillas (`01_dev_users.sql`, `02_dev_catalogs.sql`, `03_dev_companies.sql`, `04_dev_students.sql`) para pruebas de desarrollo. | Solo para entornos locales de prueba. **No ejecutar ni cargar en producción.** |
-| [`legacy/`](./legacy/) | **Solo referencia** | Scripts y esquemas históricos del sistema anterior SET_MX (SQL Server). | **NO EJECUTAR.** Únicamente fuente de consulta técnica y análisis de entidades preexistentes. |
+| [`design/`](./design/) | **Esquema canónico (PG 19+)** | Diseño relacional consolidado para PostgreSQL 19 (`schema.sql`), incluye `audit_logs` y `schema_migrations`. | Solo para bases nuevas vacías (ejecutado de forma segura por `scripts/db/init-host-db.sh`). **Nunca ejecutar sobre producción existente.** |
+| [`bootstrap/`](./bootstrap/) | **Producción oficial** | Semilla mínima e idempotente (`00_production_bootstrap.sql`): 5 roles oficiales, 6 carreras confirmadas, 9 programas normativos SS y 10 tipos de actividad. | Seguro para producción (sin usuarios demo ni datos ficticios). Autoridades, periodos académicos y series de folios se capturan en `/catalogs`. |
+| [`migrations/`](./migrations/) | **Incrementales** | Migraciones SQL versionadas por fecha y registradas en `schema_migrations`. | Aplicar en actualizaciones mediante `scripts/db/init-host-db.sh --apply-migrations`. |
+| [`seed/`](./seed/) | **Solo desarrollo local** | Datos demo (`01_dev_users.sql`..`05_dev_tramites.sql` y `scenarios/`) para pruebas locales. | **PROHIBIDO ejecutar en producción.** |
+| [`legacy/`](./legacy/) | **Solo referencia** | Scripts y esquemas históricos del sistema anterior SET_MX (SQL Server). | **NO EJECUTAR.** Únicamente fuente de consulta técnica. |
 
 ---
 

@@ -5,6 +5,6 @@ export const auditRoutes: RouteRecordRaw[] = [
     path: 'audit',
     name: 'audit-logs',
     component: () => import('./views/AuditLogsView.vue'),
-    meta: { requiresAuth: true, roles: ['department_head'] },
+    meta: { requiresAuth: true, roles: ['admin', 'department_head'] },
   },
 ]

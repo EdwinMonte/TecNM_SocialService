@@ -1,13 +1,13 @@
 #!/bin/sh
 set -eu
 
-# Entrypoint automático para PostgreSQL 18 Hot Standby (réplica de solo lectura)
+# Entrypoint automático para PostgreSQL 19 Hot Standby (réplica de solo lectura)
 PRIMARY_HOST="${POSTGRES_PRIMARY_HOST:-db}"
 PRIMARY_PORT="${POSTGRES_PRIMARY_PORT:-5432}"
 REP_USER="${POSTGRES_REPLICATION_USER:?Defina POSTGRES_REPLICATION_USER}"
 REP_PASS="${POSTGRES_REPLICATION_PASSWORD:?Defina POSTGRES_REPLICATION_PASSWORD}"
 REP_SLOT="${POSTGRES_REPLICATION_SLOT:-tecnm_replica_slot}"
-DATA_DIR="${PGDATA:-/var/lib/postgresql/18/docker}"
+DATA_DIR="${PGDATA:-/var/lib/postgresql/19/docker}"
 
 # Ajustar permisos y bajar privilegios a usuario postgres si corre como root
 if [ "$(id -u)" = "0" ]; then

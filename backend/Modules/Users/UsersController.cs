@@ -6,7 +6,7 @@ namespace TecNM.Api.Modules.Users;
 
 [ApiController]
 [Route("api/users")]
-[Authorize(Roles = "department_head")]
+[Authorize(Roles = "admin,department_head")]
 public sealed class UsersController(UsersService usersService) : ControllerBase
 {
     [HttpGet]

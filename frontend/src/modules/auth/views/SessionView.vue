@@ -43,7 +43,7 @@ const tramiteTab = ref<'all' | 'social_service' | 'internship'>('all')
 const isStaff = computed(() => {
   const roles = user.value?.roles ?? []
   return roles.some((r) =>
-    ['department_head', 'social_service_officer', 'internship_coordinator'].includes(r),
+    ['admin', 'department_head', 'social_service_officer', 'internship_coordinator'].includes(r),
   )
 })
 
@@ -135,7 +135,7 @@ const quickConnectors = computed<QuickConnector[]>(() => [
     label: 'Revisión PDF',
     sub: 'Cola de validación',
     to: '/expedients/review',
-    visible: hasRole('department_head', 'social_service_officer', 'internship_coordinator'),
+    visible: hasRole('admin', 'department_head', 'social_service_officer', 'internship_coordinator'),
   },
   {
     label: 'Padrón Alumnos',
@@ -183,19 +183,19 @@ const quickConnectors = computed<QuickConnector[]>(() => [
     label: 'Plantillas PDF',
     sub: 'Versiones oficiales',
     to: '/catalogs/document-templates',
-    visible: hasRole('department_head', 'social_service_officer', 'internship_coordinator'),
+    visible: hasRole('admin', 'department_head', 'social_service_officer', 'internship_coordinator'),
   },
   {
     label: 'Autoridades',
     sub: 'Firmantes y logos',
     to: '/catalogs/institutional-identity',
-    visible: hasRole('department_head'),
+    visible: hasRole('admin', 'department_head'),
   },
   {
     label: 'Auditoría',
     sub: 'Bitácora inmutable',
     to: '/audit',
-    visible: hasRole('department_head'),
+    visible: hasRole('admin', 'department_head'),
   },
 ].filter((item) => item.visible))
 
@@ -254,7 +254,7 @@ async function loadData(): Promise<void> {
     } else if (isStaff.value) {
       const [dash, docs, ssRes, ppRes] = await Promise.all([
         getDashboardMetrics().catch(() => null),
-        hasRole('department_head', 'social_service_officer', 'internship_coordinator')
+        hasRole('admin', 'department_head', 'social_service_officer', 'internship_coordinator')
           ? getReviewQueue('pending', { pageSize: 10 }).catch(() => [])
           : Promise.resolve([]),
         canReadProcess('social_service')
@@ -314,7 +314,7 @@ useRealtimeRefresh(
               Actualizar
             </UiButton>
             <UiButton
-              v-if="hasRole('department_head', 'social_service_officer', 'internship_coordinator')"
+              v-if="hasRole('admin', 'department_head', 'social_service_officer', 'internship_coordinator')"
               variant="primary"
               size="sm"
               @click="router.push('/expedients/review')"
@@ -650,7 +650,7 @@ useRealtimeRefresh(
               <UiBadge tone="warning">{{ pendingDocs.length }} en espera</UiBadge>
             </div>
             <UiButton
-              v-if="hasRole('department_head', 'social_service_officer', 'internship_coordinator')"
+              v-if="hasRole('admin', 'department_head', 'social_service_officer', 'internship_coordinator')"
               variant="secondary"
               size="sm"
               @click="router.push('/expedients/review')"

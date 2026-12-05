@@ -1,13 +1,10 @@
 # Override opcional de desarrollo local.
-# Expone db y backend únicamente en loopback (127.0.0.1) para depuración o clientes SQL.
-# Uso: docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+# Expone backend en loopback (127.0.0.1) y activa ASPNETCORE_ENVIRONMENT=Development.
+# Uso con PostgreSQL 19 nativo:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+# Uso con PostgreSQL 19 en Docker:
+#   docker compose -f docker-compose.yml -f docker-compose.local-db.yml -f docker-compose.dev.yml up -d
 services:
-  db:
-    ports:
-      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
-  db_replica:
-    ports:
-      - "127.0.0.1:${POSTGRES_REPLICA_PORT:-5433}:5432"
   backend:
     environment:
       ASPNETCORE_ENVIRONMENT: Development

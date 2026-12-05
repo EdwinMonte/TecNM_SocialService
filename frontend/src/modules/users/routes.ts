@@ -7,7 +7,7 @@ export const usersRoutes: RouteRecordRaw[] = [
     component: () => import('./views/UsersListView.vue'),
     meta: {
       requiresAuth: true,
-      roles: ['department_head'],
+      roles: ['admin', 'department_head'],
       title: 'Usuarios y Roles',
     },
   },

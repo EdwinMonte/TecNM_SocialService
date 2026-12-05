@@ -17,10 +17,42 @@ internal static class AccessChecks
         using var pp = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         using var deptHead = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
         using var student = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        foreach (var (client, name) in new[] { (ss,"encargado.ss"), (pp,"coord.practicas"), (deptHead,"jefa.vinculacion"), (student,"l23050363@monclova.tecnm.mx") })
+        using var admin = factory.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        if (await db.Roles.AnyAsync(r => r.Name == "company_supervisor"))
+            throw new Exception("Deprecated role company_supervisor must not exist active.");
+        var adminRole = await db.Roles.SingleOrDefaultAsync(r => r.Name == "admin")
+            ?? throw new Exception("Role admin must exist active.");
+        var adminUser = await db.Users.Include(u => u.UserRoles).SingleAsync(u => u.Username == "admin.sistema");
+        foreach (var ur in adminUser.UserRoles.Where(x => x.RoleId != adminRole.Id).ToList())
+            db.UserRoles.Remove(ur);
+        if (!adminUser.UserRoles.Any(x => x.RoleId == adminRole.Id))
+            db.UserRoles.Add(new UserRole { UserId = adminUser.Id, RoleId = adminRole.Id });
+        await db.SaveChangesAsync();
+
+        foreach (var (client, name) in new[] { (ss,"encargado.ss"), (pp,"coord.practicas"), (deptHead,"jefa.vinculacion"), (admin,"admin.sistema"), (student,"l23050363@monclova.tecnm.mx") })
             await SsoTestAuth.SignInSeededAsync(factory, client, name);
-        if (await db.Roles.AnyAsync(r => r.Name == "admin" || r.Name == "company_supervisor"))
-            throw new Exception("Deprecated roles admin or company_supervisor must not exist active.");
+
+        // Verificar exclusividad de Auditoría de Registros para admin y paridad en Bitácora de Eventos
+        if ((await admin.GetAsync("/api/audit-logs")).StatusCode != HttpStatusCode.OK)
+            throw new Exception("Admin must read /api/audit-logs.");
+        if ((await deptHead.GetAsync("/api/audit-logs")).StatusCode != HttpStatusCode.OK)
+            throw new Exception("DepartmentHead must keep access to /api/audit-logs.");
+        if ((await admin.GetAsync("/api/audit-logs/records?entity=users&status=all")).StatusCode != HttpStatusCode.OK)
+            throw new Exception("Admin must read /api/audit-logs/records.");
+        if ((await deptHead.GetAsync("/api/audit-logs/records?entity=users&status=all")).StatusCode != HttpStatusCode.Forbidden)
+            throw new Exception("DepartmentHead must receive 403 on /api/audit-logs/records.");
+
+        // Verificar jerarquía en /api/users: department_head no puede asignar rol admin
+        var escalateRes = await deptHead.PostAsJsonAsync("/api/users", new
+        {
+            email = "escalate.qa@monclova.tecnm.mx",
+            firstName = "Test",
+            firstSurname = "Escalate",
+            secondSurname = (string?)null,
+            roles = new[] { "admin" }
+        });
+        if (escalateRes.StatusCode != HttpStatusCode.Forbidden)
+            throw new Exception($"DepartmentHead must receive 403 when assigning admin role (got {escalateRes.StatusCode}).");
 
         var period = new AcademicPeriod { Code = "QA-RBAC", Name = "Pruebas de alcance", SchoolYear = "2025-2026", StartDate = new(2026,1,1), EndDate = new(2026,12,31) };
         var a = new Company { Name = "QA Empresa A", CompanyType = "micro", Sector = "private", CompanySize = "micro" };

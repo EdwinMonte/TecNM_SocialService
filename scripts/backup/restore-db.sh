@@ -1,116 +1,91 @@
-#!/usr/bin/env sh
-set -eu
+#!/usr/bin/env bash
+set -euo pipefail
 
-MODE="physical"
+# ==============================================================================
+# TecNM SSPP — Restauración Aislada (PostgreSQL 19 Nativo + storage_data)
+#
+# Modo por defecto: logical (pg_restore --clean --if-exists --no-owner),
+# deteniendo únicamente tecnm_backend sin afectar el servicio postgresql
+# compartido ni otras bases del servidor institucional.
+# ==============================================================================
+
+MODE="logical"
 BACKUP_PATH=""
 STORAGE_BACKUP_PATH=""
-TARGET_TIME=""
 ENV_FILE=".env"
-PRIMARY_VOLUME="tecnm_pg18_data"
-REPLICA_VOLUME="tecnm_pg18_replica_data"
-WAL_ARCHIVE_VOLUME="tecnm_pg18_wal_archive"
 STORAGE_VOLUME="tecnm_storage_data"
-PRIMARY_CONTAINER="tecnm_postgres"
 DRY_RUN="0"
 CONFIRM="0"
 
-while [ "$#" -gt 0 ]; do
-    case "$1" in
-        --mode) MODE="$2"; shift 2 ;;
-        --backup-path) BACKUP_PATH="$2"; shift 2 ;;
-        --storage-backup-path) STORAGE_BACKUP_PATH="$2"; shift 2 ;;
-        --target-time) TARGET_TIME="$2"; shift 2 ;;
-        --env-file) ENV_FILE="$2"; shift 2 ;;
-        --dry-run) DRY_RUN="1"; shift 1 ;;
-        --confirm-destructive) CONFIRM="1"; shift 1 ;;
-        *) echo "Argumento desconocido: $1" >&2; exit 2 ;;
-    esac
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --mode) MODE="$2"; shift 2 ;;
+    --backup-path) BACKUP_PATH="$2"; shift 2 ;;
+    --storage-backup-path) STORAGE_BACKUP_PATH="$2"; shift 2 ;;
+    --env-file) ENV_FILE="$2"; shift 2 ;;
+    --dry-run) DRY_RUN="1"; shift 1 ;;
+    --confirm-destructive) CONFIRM="1"; shift 1 ;;
+    -h|--help)
+      echo "Uso: $0 --backup-path <archivo.dump> [--storage-backup-path <storage.tar.gz>] [--mode logical] [--dry-run | --confirm-destructive]"
+      exit 0
+      ;;
+    *) echo "Argumento desconocido: $1" >&2; exit 2 ;;
+  esac
 done
 
-[ -n "$BACKUP_PATH" ] || { echo "Defina --backup-path" >&2; exit 2; }
-[ -e "$BACKUP_PATH" ] || { echo "No existe: $BACKUP_PATH" >&2; exit 2; }
-if [ "$MODE" = "pitr" ] && [ -z "$TARGET_TIME" ]; then
-    echo "El modo pitr requiere --target-time" >&2; exit 2
-fi
-if [ "$DRY_RUN" = "0" ] && [ "$CONFIRM" = "0" ]; then
-    echo "Operación destructiva bloqueada. Use --dry-run o --confirm-destructive." >&2
-    exit 2
+[[ -n "$BACKUP_PATH" ]] || { echo "Defina --backup-path" >&2; exit 2; }
+[[ -e "$BACKUP_PATH" ]] || { echo "No existe: $BACKUP_PATH" >&2; exit 2; }
+if [[ "$DRY_RUN" == "0" && "$CONFIRM" == "0" ]]; then
+  echo "Operación destructiva bloqueada. Use --dry-run o --confirm-destructive." >&2
+  exit 2
 fi
 
-if [ -f "$ENV_FILE" ]; then
-    set -a
-    # shellcheck disable=SC1090
-    . "$ENV_FILE"
-    set +a
+if [[ -f "$ENV_FILE" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$ENV_FILE"
+  set +a
 fi
 
-if [ "$MODE" = "logical" ]; then
-    ABS_DIR=$(cd "$(dirname "$BACKUP_PATH")" && pwd)
-    LEAF=$(basename "$BACKUP_PATH")
-    if [ "$DRY_RUN" = "1" ]; then
-        docker run --rm -v "${ABS_DIR}:/backups:ro" postgres:18-alpine pg_restore --list "/backups/${LEAF}" | head -n 20
-        echo "DRY-RUN OK: Dump lógico válido."
-        exit 0
-    fi
-    docker compose stop backend db_replica
-    docker exec -i -e "PGPASSWORD=${POSTGRES_PASSWORD}" "$PRIMARY_CONTAINER" \
-        pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists --no-owner < "$BACKUP_PATH"
-else
-    ABS_LEAF=$(cd "$BACKUP_PATH" && pwd)
-    PHYS_ROOT=$(dirname "$ABS_LEAF")
-    CURSOR=$(basename "$ABS_LEAF")
-    CHAIN=""
-    while [ -n "$CURSOR" ]; do
-        CHAIN="/backups/${CURSOR} ${CHAIN}"
-        META="${PHYS_ROOT}/${CURSOR}/metadata.json"
-        if [ -f "$META" ]; then
-            NEXT=$(sed -n 's/.*"parent"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$META" | head -n 1)
-            CURSOR="$NEXT"
-        else
-            CURSOR=""
-        fi
-    done
+: "${POSTGRES_DB:?Defina POSTGRES_DB}"
+: "${POSTGRES_USER:?Defina POSTGRES_USER}"
+: "${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD}"
 
-    if [ "$DRY_RUN" = "1" ]; then
-        docker run --rm -v "${PHYS_ROOT}:/backups:ro" postgres:18-alpine \
-            sh -c "pg_combinebackup -o /tmp/dryrun ${CHAIN} && pg_verifybackup /tmp/dryrun && rm -rf /tmp/dryrun"
-        echo "DRY-RUN OK: Cadena física combinada y verificada."
-        exit 0
-    fi
+PG_RESTORE_BIN="$(command -v pg_restore || true)"
+[[ -z "$PG_RESTORE_BIN" && -x "/usr/lib/postgresql/19/bin/pg_restore" ]] && PG_RESTORE_BIN="/usr/lib/postgresql/19/bin/pg_restore"
+[[ -n "$PG_RESTORE_BIN" ]] || { echo "[ERROR] No se encontró pg_restore (PostgreSQL 19)." >&2; exit 1; }
 
-    docker compose stop backend db_replica db
+PG_HOST="${POSTGRES_HOST_CLI:-${POSTGRES_HOST:-127.0.0.1}}"
+[[ "$PG_HOST" == "host.docker.internal" ]] && PG_HOST="127.0.0.1"
+PG_PORT="${POSTGRES_PORT:-5432}"
+PG_SSL_MODE="$(echo "${POSTGRES_SSL_MODE:-prefer}" | tr '[:upper:]' '[:lower:]')"
+[[ "$PG_SSL_MODE" == "verifyfull" ]] && PG_SSL_MODE="verify-full"
 
-    PITR_CMD=""
-    if [ "$MODE" = "pitr" ]; then
-        PITR_CMD="touch /pgdata/18/docker/recovery.signal && printf '\nrestore_command = '\''cp /var/lib/postgresql/wal_archive/%f %p'\''\nrecovery_target_time = '\''${TARGET_TIME}'\''\nrecovery_target_action = '\''promote'\''\n' >> /pgdata/18/docker/postgresql.auto.conf"
-    fi
-
-    docker run --rm \
-        -v "${PHYS_ROOT}:/backups:ro" \
-        -v "${PRIMARY_VOLUME}:/pgdata" \
-        -v "${WAL_ARCHIVE_VOLUME}:/var/lib/postgresql/wal_archive:ro" \
-        postgres:18-alpine sh -c "
-            set -eu
-            pg_combinebackup -o /tmp/combined ${CHAIN}
-            pg_verifybackup /tmp/combined
-            mkdir -p /pgdata/18/docker
-            rm -rf /pgdata/18/docker/*
-            cp -a /tmp/combined/. /pgdata/18/docker/
-            ${PITR_CMD}
-            chown -R postgres:postgres /pgdata/18/docker
-            chmod 700 /pgdata/18/docker
-            rm -rf /tmp/combined
-        "
-
-    docker run --rm -v "${REPLICA_VOLUME}:/replica" postgres:18-alpine sh -c "rm -rf /replica/18/docker/*"
+if [[ "$DRY_RUN" == "1" ]]; then
+  "$PG_RESTORE_BIN" --list "$BACKUP_PATH" | head -n 25
+  echo "DRY-RUN OK: Archivo de respaldo lógico válido."
+  exit 0
 fi
 
-if [ -n "$STORAGE_BACKUP_PATH" ]; then
-    S_DIR=$(cd "$(dirname "$STORAGE_BACKUP_PATH")" && pwd)
-    S_LEAF=$(basename "$STORAGE_BACKUP_PATH")
-    docker run --rm -v "${S_DIR}:/storage_bkp:ro" -v "${STORAGE_VOLUME}:/target" \
-        postgres:18-alpine sh -c "rm -rf /target/* && tar -xzf /storage_bkp/${S_LEAF} -C /target"
+export PGPASSWORD="$POSTGRES_PASSWORD"
+export PGSSLMODE="$PG_SSL_MODE"
+trap 'unset PGPASSWORD' EXIT
+
+echo "[restore-db] Deteniendo únicamente el contenedor backend para evitar escrituras..."
+docker compose stop backend || true
+
+echo "[restore-db] Restaurando '${POSTGRES_DB}' en ${PG_HOST}:${PG_PORT}..."
+"$PG_RESTORE_BIN" -h "$PG_HOST" -p "$PG_PORT" -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  --clean --if-exists --no-owner --no-privileges "$BACKUP_PATH"
+
+if [[ -n "$STORAGE_BACKUP_PATH" ]]; then
+  S_DIR="$(cd "$(dirname "$STORAGE_BACKUP_PATH")" && pwd)"
+  S_LEAF="$(basename "$STORAGE_BACKUP_PATH")"
+  echo "[restore-db] Restaurando volumen ${STORAGE_VOLUME} desde ${S_LEAF}..."
+  docker run --rm -v "${S_DIR}:/storage_bkp:ro" -v "${STORAGE_VOLUME}:/target" alpine:3.21 \
+    sh -c "rm -rf /target/* && tar -xzf /storage_bkp/${S_LEAF} -C /target"
 fi
 
+echo "[restore-db] Reiniciando backend y frontend..."
 docker compose up -d
-echo "OK: Restauración completada."
+echo "OK: Restauración lógica completada."

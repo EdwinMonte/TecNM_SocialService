@@ -1,104 +1,114 @@
-# Guía de Despliegue, HTTPS y Configuración Local
+# Guía de Despliegue, PostgreSQL 19, HTTPS y Configuración Local
 
-## 1. Arquitectura de Contenedores (Autocontenida)
+## 1. Arquitectura de 3 Escenarios (Sin Cambios de Código)
 
-El stack en `docker-compose.yml` expone **un único punto de entrada HTTPS**: el contenedor `frontend` (`nginx:alpine`) en `${FRONTEND_PORT:-6070}:443` (sin ocupar los puertos `80`/`443` del host, que permanecen libres para `TecNM_LoginControl` o un proxy maestro).
+El stack base en `docker-compose.yml` levanta **únicamente `backend` (`tecnm_backend`) y `frontend` (`tecnm_frontend`, Nginx HTTPS en `${FRONTEND_PORT:-6070}:443`)**. PostgreSQL 19 no corre en Docker en producción; el comportamiento cambia solo por `.env` y archivos Compose:
 
-- `frontend` (`tecnm_frontend`, `nginx:alpine`): termina TLS/HTTPS en `:443` (publicado en `${FRONTEND_PORT:-6070}`), redirige HTTP accidental en el mismo puerto (`error_page 497 =301`), sirve la SPA Vue 3 (`dist/`) y reenvía en el mismo origen:
-  - `/auth/remote-login` → `backend:8080/auth/remote-login` (`access_log off`, `Referrer-Policy: no-referrer`)
-  - `/api/`, `/swagger`, `/openapi/` y WebSockets SignalR (`/api/hubs/sspp`) → `backend:8080`
-  - `/health` → `200 {"status":"ok"}`
-- `backend` (`tecnm_backend`): reside únicamente en `app_net` y `data_net`, sin puertos publicados en `docker-compose.yml`. Usa `extra_hosts: host.docker.internal:host-gateway` para comunicarse con `TecNM_LoginControl` cuando ambos corren en el mismo equipo.
-- `db` y `db_replica`: PostgreSQL 18 en `data_net` (`internal: true`) con replicación física y archivado WAL.
+| Escenario | Comando | Base de datos |
+| :--- | :--- | :--- |
+| **1. Desarrollo local con PostgreSQL 19 en Docker** | `docker compose -f docker-compose.yml -f docker-compose.local-db.yml -f docker-compose.dev.yml up -d` | Contenedor `postgres:19-alpine` (`tecnm_pg19_data`) + seeds demo |
+| **2. Desarrollo local con PostgreSQL 19 nativo** | `pwsh -File scripts/db/init-host-db.ps1` (o `.sh`) y `docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d` | PostgreSQL 19 instalado localmente en Windows/Linux |
+| **3. Producción institucional (Servidor Linux)** | `./scripts/deploy-server.sh` | PostgreSQL 19 ya instalado y administrado en el servidor (0 contenedores de BD) |
 
-## 2. Etapa 1 — Integración Local con Docker (`https://localhost:6070`)
+---
 
-### Paso 1 — Generar certificados TLS locales (fuera de Git)
+## 2. Información a Solicitar al Administrador Institucional
 
-```powershell
-# Windows (PowerShell)
-pwsh -File scripts/generate-dev-certs.ps1
-```
+> El equipo SSPP **no** instala PostgreSQL ni modifica `postgresql.conf`, `pg_hba.conf`, firewall ni otros sistemas del servidor.
+
+| Dato a solicitar | Obligatorio | Variable en `.env` | Placeholder / Ejemplo |
+| :--- | :---: | :--- | :--- |
+| Host de PostgreSQL 19 visto desde Docker | Sí | `POSTGRES_HOST` | `host.docker.internal` *(o `<DB_HOST_FOR_DOCKER>`)* |
+| Host de PostgreSQL 19 visto desde la terminal SSH | Opcional | `POSTGRES_HOST_CLI` | `127.0.0.1` *(o `<DB_HOST_FROM_SHELL>`)* |
+| Puerto de PostgreSQL 19 | Sí | `POSTGRES_PORT` | `5432` |
+| Nombre de la BD asignada | Sí | `POSTGRES_DB` | `<DB_NAME>` |
+| Usuario dedicado de PostgreSQL 19 | Sí | `POSTGRES_USER` | `<DB_USER>` |
+| Contraseña del usuario PostgreSQL 19 | Sí | `POSTGRES_PASSWORD` | `<STRONG_DB_PASSWORD>` |
+| Política TLS hacia PostgreSQL (`Prefer` / `Require`) | Opcional | `POSTGRES_SSL_MODE` | `Prefer` |
+| Escenario de provisión (A: BD vacía creada vs. B: usuario con `CREATEDB`) | Sí | — | Escenario A *(recomendado)* |
+| Cadena de réplica de solo lectura (si existiera) | No | `DB_READONLY_CONNECTION_STRING` | *(vacío en instancia única)* |
+| Dominio/IP y puerto HTTPS de SSPP | Sí | `FRONTEND_PORT`, `Cors__AllowedOrigin` | `6070`, `https://<SSPP_PUBLIC_HOST>:6070` |
+| Certificados TLS (`server.crt`, `server.key`) | Sí | `TLS_CERTS_PATH` | `./.docker/certs` |
+| Datos del módulo en `TecNM_LoginControl` | Sí (SSO) | `LOGIN_CONTROL_*`, `VITE_LOGIN_CONTROL_URL` | `MODULE_ID`, `API_KEY`, URLs y CA/huella TLS |
+| Correo institucional del administrador inicial (`admin`) | Sí (post-login) | CLI `grant-role.sh --email` | `<ADMIN_EMAIL>` |
+
+### Permisos mínimos requeridos para `POSTGRES_USER`
+- **Escenario A (prioritario):** `LOGIN` (`scram-sha-256`), `CONNECT`/`TEMPORARY` en `<DB_NAME>`, y `USAGE, CREATE` en `SCHEMA public` (idealmente owner de `<DB_NAME>`). Sin `SUPERUSER`, `CREATEROLE` ni acceso a otras BDs.
+- **Escenario B (alternativo):** lo anterior + `CREATEDB` y `CONNECT` a `POSTGRES_MAINTENANCE_DB` (`postgres`).
+
+---
+
+## 3. Primer Despliegue en Servidor Institucional (Linux)
+
+1. Copiar `.env.example` a `.env` y completar todas las variables reales (sin `CHANGE_ME` ni `REPLACE_ME`).
+2. Colocar `server.crt` y `server.key` en `${TLS_CERTS_PATH}`.
+3. Ejecutar el despliegue automatizado:
+   ```bash
+   ./scripts/deploy-server.sh
+   ```
+   El script ejecuta en orden:
+   - `scripts/db/init-host-db.sh`: verifica conectividad, versión PG 19, permisos en `public`, guardia anti-destrucción, aplica `database/design/schema.sql`, `database/bootstrap/00_production_bootstrap.sql` (5 roles, 6 carreras, 9 programas SS, 10 tipos de actividad; **0 usuarios demo**) y registra baseline en `schema_migrations`.
+   - `docker compose build`.
+   - `docker compose run --rm --no-deps backend --import-document-templates --import-document-branding` (valida red Docker→PostgreSQL 19 e importa plantillas PDF + branding de forma idempotente).
+   - `docker compose up -d` (levanta únicamente `tecnm_backend` y `tecnm_frontend`) y valida `/health` y `/api/health`.
+4. **Asignación inicial del Administrador (`admin`) y Jefe de Vinculación:**
+   - El administrador inicial entra una vez vía `TecNM_LoginControl` (se crea automáticamente con rol `default`).
+   - En el servidor ejecutar:
+     ```bash
+     ./scripts/db/grant-role.sh --email "<ADMIN_EMAIL>" --role admin
+     ```
+   - El administrador cierra sesión y vuelve a entrar: ya tiene acceso completo para asignar `department_head` y los demás roles desde `/users`, así como configurar **Autoridades**, **Periodos** y **Folios** en `/catalogs`.
+
+---
+
+## 4. Actualizaciones y Migraciones Futuras
 
 ```bash
-# Linux / macOS / Git Bash
-bash scripts/generate-dev-certs.sh
+# 1. Respaldo lógico previo
+./scripts/backup/backup-db.sh --mode logical
+
+# 2. Actualizar repositorio y aplicar solo migraciones SQL pendientes
+git pull --ff-only
+docker compose stop backend
+./scripts/db/init-host-db.sh --apply-migrations
+
+# 3. Reconstruir y levantar contenedores
+./scripts/deploy-server.sh
 ```
 
-Genera `.docker/certs/server.crt` y `.docker/certs/server.key` válidos para `DNS:localhost` e `IP:127.0.0.1` (y opcionalmente `-HostName` / `-ServerIp` para otro entorno).
+---
 
-### Paso 2 — Configurar `.env` para integración local con `TecNM_LoginControl`
+## 5. Diagnóstico de Errores Comunes y Comprobación de Persistencia
 
-Copiar `.env.example` a `.env` y reemplazar los valores `CHANGE_ME_*`. Obtener la huella SHA-256 del certificado local de `TecNM_LoginControl` directamente desde su archivo público `.crt`:
+| Síntoma | Causa probable | Acción |
+| :--- | :--- | :--- |
+| `Connection refused` desde Docker (pero el host sí conecta) | `listen_addresses` o firewall del servidor bloquea la interfaz bridge de Docker | Escalar al administrador institucional (no modificar archivos globales del servidor) |
+| `no pg_hba.conf entry for host ...` | Subred de Docker no autorizada en `pg_hba.conf` | Solicitar al administrador regla `scram-sha-256` para `<DB_USER>` / `<DB_NAME>` |
+| `permission denied for schema public` | Falta `GRANT USAGE, CREATE ON SCHEMA public` en PG 15–19 | Solicitar al administrador otorgar permisos al usuario `<DB_USER>` |
+| `password authentication failed` | Credenciales incorrectas en `.env` | Revisar `POSTGRES_USER` y `POSTGRES_PASSWORD` |
+| `SSL` requerido / rechazado | Política TLS distinta | Ajustar `POSTGRES_SSL_MODE=Require` (o `Prefer`) en `.env` |
 
-```powershell
-[System.Security.Cryptography.X509Certificates.X509Certificate2]::new("C:\Dev\TecNM_LoginControl\.docker\certs\localhost.crt").GetCertHashString("SHA256")
-```
-
-Configurar en `.env`:
-
-```ini
-FRONTEND_PORT=6070
-TLS_CERTS_PATH=./.docker/certs
-TLS_TRUST_PATH=./.docker/trust
-Cors__AllowedOrigin="https://localhost:6070,https://127.0.0.1:6070"
-
-# URLs del navegador (portal LoginControl)
-LOGIN_CONTROL_PORTAL_URL=https://localhost:5173
-LOGIN_CONTROL_AUTHORIZE_URL=https://localhost:5173/api/modules/authorize
-VITE_LOGIN_CONTROL_URL=https://localhost:5173
-
-# URLs servidor-a-servidor (contenedor tecnm_backend -> host LoginControl)
-LOGIN_CONTROL_EXCHANGE_URL=https://host.docker.internal:7001/api/modules/exchange
-LOGIN_CONTROL_VALIDATE_SESSION_URL=https://host.docker.internal:7001/api/modules/validate-session
-
-LOGIN_CONTROL_MODULE_ID=<UUID_DEL_MODULO>
-LOGIN_CONTROL_API_KEY=<API_KEY_64_HEX>
-LOGIN_CONTROL_PINNED_CERT_SHA256=<HUELLA_64_HEX_DE_LOCALHOST_CRT>
-LOGIN_CONTROL_ALLOW_INVALID_CERT=false
-```
-
-### Paso 3 — Registrar el módulo en `TecNM_LoginControl`
-
-- **Nombre:** `Servicio Social y Prácticas Profesionales`
-- **URL del sitio (`entryUrl`):** `https://localhost:6070` *(solo origen HTTPS raíz, sin path; `LoginControl` resuelve `/auth/remote-login` automáticamente)*
-- **Activo:** `true` · **Solo administradores (`adminOnly`):** `false`
-
-### Paso 4 — Levantar y verificar
-
-```powershell
+### Comprobar persistencia tras reinicio/reconstrucción de contenedores
+```bash
+docker compose down
 docker compose up -d --build
-docker compose ps
-curl.exe -k -sS https://localhost:6070/health
-curl.exe -k -sS https://localhost:6070/api/health
+curl -kfsS "https://127.0.0.1:${FRONTEND_PORT:-6070}/api/health"
 ```
+Al vivir PostgreSQL 19 en el host y los expedientes PDF en el volumen `tecnm_storage_data`, todos los registros y archivos permanecen intactos.
 
-Para depuración local exponiendo `db`, `db_replica` y `backend` (`6080`) exclusivamente en `127.0.0.1`:
+---
+
+## 6. Desarrollo Local Rápido y Verificación
 
 ```powershell
-docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d
-```
+# 1. Generar certificados TLS locales (fuera de Git)
+pwsh -File scripts/generate-dev-certs.ps1
 
-## 3. Etapa 2 — Despliegue Institucional (Sin Cambios de Código)
+# 2. Levantar con PostgreSQL 19 en Docker (Escenario 1)
+docker compose -f docker-compose.yml -f docker-compose.local-db.yml -f docker-compose.dev.yml up -d --build
 
-Toda dirección, puerto y política TLS se controla desde `.env`:
-
-1. Colocar los certificados del servidor en `${TLS_CERTS_PATH}` (`server.crt` y `server.key`) con el SAN del host/IP oficial `<SSPP_PUBLIC_HOST>`.
-2. Ajustar `FRONTEND_PORT`, `Cors__AllowedOrigin="https://<SSPP_PUBLIC_HOST>[:<FRONTEND_PORT>]"` y las URLs `LOGIN_CONTROL_*` / `VITE_LOGIN_CONTROL_URL`.
-3. Elegir **un solo nivel** de confianza TLS saliente hacia `TecNM_LoginControl` (`LOGIN_CONTROL_ALLOW_INVALID_CERT=false` siempre en producción):
-   - **Nivel 1 (CA pública confiable):** dejar `LOGIN_CONTROL_TRUSTED_CA_CERT_PATH` y `LOGIN_CONTROL_PINNED_CERT_SHA256` vacías.
-   - **Nivel 2 (CA privada institucional con SAN válido):** copiar el `.crt` público de la CA a `.docker/trust/logincontrol-ca.crt` y definir `LOGIN_CONTROL_TRUSTED_CA_CERT_PATH=/etc/ssl/tecnm/logincontrol-ca.crt`.
-   - **Nivel 3 (certificado autofirmado independiente):** definir `LOGIN_CONTROL_PINNED_CERT_SHA256=<SHA256_64_HEX>` (admite hasta 2 huellas separadas por coma durante rotaciones planificadas).
-4. Registrar en `TecNM_LoginControl` la URL base `https://<SSPP_PUBLIC_HOST>[:<FRONTEND_PORT>]` con `adminOnly = false`.
-
-> Si el servidor institucional dispone de un proxy inverso centralizado HTTPS en `80`/`443`, basta apuntarlo con `proxy_pass https://127.0.0.1:${FRONTEND_PORT};` preservando `Host`, `X-Forwarded-Proto https`, `Upgrade` y `Connection`.
-
-## 4. Verificación Rápida
-
-```bash
-API_URL=https://localhost:6070 bash scripts/smoke-template.sh
-pnpm --prefix frontend run build
-node frontend/scripts/check-layout.mjs
+# 3. Verificaciones técnicas
 dotnet build backend/TecNM.Api.csproj
+pnpm --prefix frontend run build
 pwsh -File backend.Tests/run-isolated.ps1
 ```

@@ -42,7 +42,7 @@ import type {
   StudentShift,
 } from '../types/students'
 
-const canFollowUp = computed(() => hasRole('department_head', 'social_service_officer'))
+const canFollowUp = computed(() => hasRole('admin', 'department_head', 'social_service_officer'))
 const followUpStatus = ref('')
 const followUpProgress = ref('')
 const followUpLabels: Record<string, string> = {
@@ -60,14 +60,14 @@ const assessmentLabels: Record<string, string> = {
   pending: 'Pendiente de valoración',
 }
 const canCreate = computed(() =>
-  hasRole('department_head', 'social_service_officer', 'internship_coordinator'),
+  hasRole('admin', 'department_head', 'social_service_officer', 'internship_coordinator'),
 )
-const canImport = computed(() => hasRole('department_head', 'social_service_officer'))
+const canImport = computed(() => hasRole('admin', 'department_head', 'social_service_officer'))
 const isExporting = ref(false)
 const isDownloadingTemplate = ref(false)
-const canRegister = computed(() => hasRole('department_head'))
+const canRegister = computed(() => hasRole('admin', 'department_head'))
 const canReview = computed(() =>
-  hasRole('department_head', 'social_service_officer', 'internship_coordinator'),
+  hasRole('admin', 'department_head', 'social_service_officer', 'internship_coordinator'),
 )
 
 interface StudentRow extends StudentListItem {
@@ -108,7 +108,7 @@ const columns: { key: keyof StudentRow & string; label: string }[] = [
   { key: 'fullName', label: 'ALUMNO' },
   { key: 'controlNumber', label: 'MATRÍCULA' },
   { key: 'careerCode', label: 'CARRERA / SEMESTRE' },
-  ...(hasRole('department_head', 'social_service_officer')
+  ...(hasRole('admin', 'department_head', 'social_service_officer')
     ? [{ key: 'socialServiceFollowUp' as const, label: 'SEGUIMIENTO SS' }]
     : []),
   { key: 'actions', label: 'DETALLE' },

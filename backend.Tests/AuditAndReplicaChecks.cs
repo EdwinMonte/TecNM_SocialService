@@ -21,10 +21,13 @@ internal static class AuditAndReplicaChecks
 
     private static void RunUnitChecks()
     {
-        // 1. AuditLogsController es estrictamente solo lectura y exclusivo de department_head
+        // 1. AuditLogsController es estrictamente solo lectura: eventos (admin + department_head) y registros (exclusivo admin)
         var controllerType = typeof(AuditLogsController);
         var authorizeAttr = controllerType.GetCustomAttribute<AuthorizeAttribute>();
-        Ensure(authorizeAttr?.Roles == "department_head", "AuditLogsController must restrict access to department_head.");
+        Ensure(authorizeAttr?.Roles == "admin,department_head", "AuditLogsController must restrict access to admin and department_head.");
+        var recordsMethod = controllerType.GetMethod(nameof(AuditLogsController.GetAuditRecords));
+        var recordsAuthorize = recordsMethod?.GetCustomAttribute<AuthorizeAttribute>();
+        Ensure(recordsAuthorize?.Roles == "admin", "GetAuditRecords must restrict access exclusively to admin.");
         var writeActions = controllerType.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
             .Where(m => m.GetCustomAttributes<HttpPostAttribute>().Any()
                      || m.GetCustomAttributes<HttpPutAttribute>().Any()
@@ -103,6 +106,33 @@ internal static class AuditAndReplicaChecks
             prodEnv);
         Ensure(!validatedDefault.UsesDedicatedReadReplica && validatedDefault.ReadOnlyConnectionString == validatedDefault.ConnectionString,
             "ReadOnlyConnection omitted should fallback to DefaultConnection.");
+
+        var withEmptyReplica = new Dictionary<string, string?>(baseConfig)
+        {
+            ["ConnectionStrings:ReadOnlyConnection"] = ""
+        };
+        var validatedEmptyReplica = SecurityConfigurationValidator.Validate(
+            new ConfigurationBuilder().AddInMemoryCollection(withEmptyReplica).Build(),
+            prodEnv);
+        Ensure(!validatedEmptyReplica.UsesDedicatedReadReplica && validatedEmptyReplica.ReadOnlyConnectionString == validatedEmptyReplica.ConnectionString,
+            "Empty ReadOnlyConnection should fallback to DefaultConnection.");
+
+        var withReplaceMePassword = new Dictionary<string, string?>(baseConfig)
+        {
+            ["ConnectionStrings:DefaultConnection"] = "Host=host.docker.internal;Port=5432;Database=tecnm;Username=app;Password=REPLACE_ME"
+        };
+        var rejectedReplaceMe = false;
+        try
+        {
+            SecurityConfigurationValidator.Validate(
+                new ConfigurationBuilder().AddInMemoryCollection(withReplaceMePassword).Build(),
+                prodEnv);
+        }
+        catch (InvalidOperationException)
+        {
+            rejectedReplaceMe = true;
+        }
+        Ensure(rejectedReplaceMe, "Production must reject REPLACE_ME placeholder in DefaultConnection.");
 
         var withPlaceholderReplica = new Dictionary<string, string?>(baseConfig)
         {
@@ -206,6 +236,7 @@ internal static class AuditAndReplicaChecks
                 Page: 1,
                 PageSize: 20,
                 Module: "security",
+                TableName: "users",
                 RecordPk: createdUserId.ToString()));
 
             Ensure(paged.TotalItems >= 4, $"Expected at least 4 audit events for user {createdUserId}, got {paged.TotalItems}.");
@@ -259,6 +290,11 @@ internal static class AuditAndReplicaChecks
                 blockedDelete = true;
             }
             Ensure(blockedDelete, "audit_logs must reject DELETE via immutability trigger.");
+
+            // 7. Verificar AuditRecordsService con registros activos y borrados lógicamente + resolución de actores
+            var recordsSvc = new AuditRecordsService(roDb);
+            var deletedRecs = await recordsSvc.GetRecordsAsync(new AuditRecordFilterQuery(Entity: "users", Status: "all", Page: 1, PageSize: 20));
+            Ensure(deletedRecs.TotalItems > 0, "AuditRecordsService must return auditable rows.");
         }
     }
 

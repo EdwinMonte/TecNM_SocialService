@@ -156,6 +156,7 @@ builder.Services.AddScoped<SocialServiceService>();
 builder.Services.AddScoped<InternshipsService>();
 builder.Services.AddScoped<QualityService>();
 builder.Services.AddScoped<AuditLogsService>();
+builder.Services.AddScoped<AuditRecordsService>();
 builder.Services.AddScoped<ReportsService>();
 builder.Services.AddScoped<IntegrationService>();
 
@@ -264,15 +265,15 @@ builder.Services.AddAuthorization(options =>
         p.RequireAuthenticatedUser();
         p.RequireClaim("scope", ApiKeyAuthenticationDefaults.ReconcileScope);
     });
-    options.AddPolicy("SocialServiceList", p => p.RequireRole("department_head", "social_service_officer"));
-    options.AddPolicy("InternshipList", p => p.RequireRole("department_head", "internship_coordinator"));
-    options.AddPolicy("SocialServiceRead", p => p.RequireRole("department_head", "social_service_officer", "student"));
-    options.AddPolicy("SocialServiceManage", p => p.RequireRole("department_head", "social_service_officer"));
-    options.AddPolicy("InternshipRead", p => p.RequireRole("department_head", "internship_coordinator", "student"));
-    options.AddPolicy("InternshipManage", p => p.RequireRole("department_head", "internship_coordinator"));
-    options.AddPolicy("CompaniesRead", p => p.RequireRole("department_head", "social_service_officer", "internship_coordinator"));
-    options.AddPolicy("CompaniesWrite", p => p.RequireRole("department_head", "social_service_officer", "internship_coordinator"));
-    options.AddPolicy("StatisticsRead", p => p.RequireRole("department_head", "social_service_officer", "internship_coordinator"));
+    options.AddPolicy("SocialServiceList", p => p.RequireRole("admin", "department_head", "social_service_officer"));
+    options.AddPolicy("InternshipList", p => p.RequireRole("admin", "department_head", "internship_coordinator"));
+    options.AddPolicy("SocialServiceRead", p => p.RequireRole("admin", "department_head", "social_service_officer", "student"));
+    options.AddPolicy("SocialServiceManage", p => p.RequireRole("admin", "department_head", "social_service_officer"));
+    options.AddPolicy("InternshipRead", p => p.RequireRole("admin", "department_head", "internship_coordinator", "student"));
+    options.AddPolicy("InternshipManage", p => p.RequireRole("admin", "department_head", "internship_coordinator"));
+    options.AddPolicy("CompaniesRead", p => p.RequireRole("admin", "department_head", "social_service_officer", "internship_coordinator"));
+    options.AddPolicy("CompaniesWrite", p => p.RequireRole("admin", "department_head", "social_service_officer", "internship_coordinator"));
+    options.AddPolicy("StatisticsRead", p => p.RequireRole("admin", "department_head", "social_service_officer", "internship_coordinator"));
 });
 
 var app = builder.Build();

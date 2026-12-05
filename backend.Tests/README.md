@@ -8,7 +8,7 @@ Sin Docker: `pwsh -File backend.Tests/run-native-isolated.ps1`. Usa PostgreSQL 1
 
 Interfaz nueva: `node frontend/scripts/check-process-access-ui.mjs` con Vite activo. Usa datos sintéticos y comprueba defaults por rol, selección explícita, respuestas fuera de orden, guards, catálogo compartido y móvil. Capturas en `tmp/pdf-qa/process-access/`. Conserva también los recorridos documentales y de revisión existentes.
 
-Desde la raíz, ejecutar `pwsh -File backend.Tests/run-isolated.ps1`. Requiere Docker y la imagen `postgres:18-alpine`; prepara esquema v1, seeds demo y migración en una base nueva `document_checks`. El contenedor se elimina en `finally`. Nunca toma la conexión de la base del proyecto.
+Desde la raíz, ejecutar `pwsh -File backend.Tests/run-isolated.ps1`. Requiere Docker y la imagen `postgres:19-alpine`; prepara esquema v1, seeds demo y migración en una base nueva `document_checks`. El contenedor se elimina en `finally`. Nunca toma la conexión de la base del proyecto.
 
 `BaselineRevision` fija el commit con esquema anterior a v2. Actualizarlo únicamente si cambia deliberadamente la base de comparación de migraciones.
 

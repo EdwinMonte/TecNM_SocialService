@@ -37,6 +37,39 @@ public sealed record AuditLogFilterQuery(
     DateTimeOffset? To = null
 );
 
+public sealed record AuditActorRef(
+    long Id,
+    string Username,
+    string Email,
+    string FullName
+);
+
+public sealed record AuditRecordResponse(
+    string Entity,
+    string TableName,
+    long Id,
+    string Label,
+    string? SecondaryLabel,
+    bool IsDeleted,
+    DateTimeOffset CreatedAt,
+    AuditActorRef? CreatedBy,
+    DateTimeOffset UpdatedAt,
+    AuditActorRef? UpdatedBy,
+    DateTimeOffset? DeletedAt,
+    AuditActorRef? DeletedBy
+);
+
+public sealed record AuditRecordFilterQuery(
+    string Entity = "students",
+    string Status = "all",
+    string? Search = null,
+    long? ActorUserId = null,
+    DateTimeOffset? From = null,
+    DateTimeOffset? To = null,
+    int Page = 1,
+    int PageSize = 25
+);
+
 public static class AuditModuleCatalog
 {
     private static readonly Dictionary<string, string[]> TablesByModule = new(StringComparer.OrdinalIgnoreCase)

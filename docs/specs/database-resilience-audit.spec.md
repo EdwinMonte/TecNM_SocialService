@@ -1,19 +1,20 @@
 # Resiliencia de Base de Datos, Auditoría Activa y Respaldos / Disaster Recovery
 
-Especificación canónica para la replicación maestro-esclavo PostgreSQL 18, la bitácora inmutable de auditoría mediante triggers PL/pgSQL, su consulta en API/UI y la estrategia de respaldos completos, incrementales y recuperación ante desastres en **TecNM SSPP**.
+Especificación canónica para la persistencia sobre **PostgreSQL 19** (instancia nativa en servidor institucional con soporte a réplica opcional), la bitácora inmutable de auditoría mediante triggers PL/pgSQL, su consulta en API/UI y la estrategia de respaldos y recuperación ante desastres en **TecNM SSPP**.
 
 ---
 
-## 1. Replicación Maestro-Esclavo (Streaming Replication)
+## 1. Topología de Base de Datos y Réplica Opcional (PostgreSQL 19)
 
-### 1.1 Topología y Activación
+### 1.1 Modos de Operación
 
-- El stack estándar (`docker compose up -d`) levanta por defecto:
-  - **Primario (`db` / `tecnm_postgres`)**: recibe el 100% de las operaciones transaccionales (OLTP) y consultas críticas con requisito de consistencia inmediata (*read-after-write*).
-  - **Réplica (`db_replica` / `tecnm_postgres_replica`)**: instancia *Hot Standby* en modo estrictamente solo lectura sincronizada mediante *Physical Streaming Replication* sobre el slot `tecnm_replica_slot` en la red interna `data_net`.
-- El primario configura `wal_level=replica`, `max_wal_senders=10`, `max_replication_slots=10`, `wal_keep_size=256MB`, `hot_standby=on`, `summarize_wal=on` y `archive_mode=on` hacia el volumen `pg_wal_archive`.
-- La réplica se inicializa automáticamente con `pg_basebackup` si su volumen `pgdata_replica` está vacío y arranca con `hot_standby=on`, `hot_standby_feedback=on` y `max_standby_streaming_delay=60s` para evitar cancelación de reportes prolongados.
-- Healthcheck de `db_replica`: valida `pg_isready` **y** que `SELECT pg_is_in_recovery()` devuelva `t`.
+- **Modo Producción Institucional (por defecto en `docker-compose.yml`):**
+  - El stack levanta únicamente `backend` (`tecnm_backend`) y `frontend` (`tecnm_frontend`).
+  - La persistencia apunta a una instancia de **PostgreSQL 19 instalada y administrada en el servidor institucional** mediante `POSTGRES_HOST` (default `host.docker.internal`) y `POSTGRES_PORT` (`5432`).
+  - Inicialización segura e idempotente mediante `scripts/db/init-host-db.sh` (soporta Escenario A: BD vacía y usuario provistos por el administrador; y Escenario B: usuario autorizado con `CREATEDB`), sin modificar nunca `postgresql.conf`, `pg_hba.conf`, firewall ni otras bases del servidor.
+  - Control de migraciones SQL incrementales en `schema_migrations`.
+- **Modo Desarrollo Local Contenerizado (opcional en `docker-compose.local-db.yml`):**
+  - Levanta `db` (`postgres:19-alpine`, volumen `tecnm_pg19_data`) y opcionalmente `db_replica` (`--profile replica`, *Hot Standby* con *Physical Streaming Replication*) para desarrolladores sin PostgreSQL 19 nativo.
 
 ### 1.2 Enrutamiento de Lecturas y Manejo de Indisponibilidad / Lag
 
@@ -23,10 +24,9 @@ Especificación canónica para la replicación maestro-esclavo PostgreSQL 18, la
 - Módulos enrutados a `TecNMReadOnlyDbContext`:
   - `ReportsService` (`/api/reports/*`: `dashboard`, `tracking`, `analytics`, `analytics/companies`, `linkage`, `statistics`, `911`, `non-conformance-indicator`, `cycle-times`).
   - Consulta de bitácoras de auditoría (`GET /api/audit-logs`).
-- **Manejo de indisponibilidad o retraso de la réplica**:
-  - Si `ConnectionStrings:ReadOnlyConnection` no está configurado (desarrollo local con 1 instancia o pruebas aisladas), el backend utiliza automáticamente `DefaultConnection`.
-  - Cuando `ReadOnlyConnection` apunta a una réplica dedicada, el servicio `ReadReplicaHealthGuard` monitorea la disponibilidad y el lag (`pg_last_xact_replay_timestamp()`); si la réplica falla al conectar o supera el umbral configurable `Database:ReplicaMaxLagSeconds` (default `30` s), el enrutador realiza *circuit-breaker* temporal hacia el primario (`DefaultConnection`) por `Database:ReplicaFallbackSeconds` (default `30` s) registrando advertencia estructurada en logs, sin interrumpir reportes ni auditoría.
-  - En producción, el backend no bloquea su arranque si `db_replica` tarda o está en re-sincronización: `depends_on` usa `service_started` para `db_replica` (manteniendo `service_healthy` estricto para `db`).
+  - **Manejo de instancia única o indisponibilidad/retraso de réplica**:
+  - Si `ConnectionStrings:ReadOnlyConnection` (`DB_READONLY_CONNECTION_STRING`) no está configurado o está vacío (instancia única en servidor institucional o pruebas aisladas), el backend utiliza automáticamente `DefaultConnection` para todas las operaciones de lectura y escritura sin dependencias de réplica.
+  - Cuando `ReadOnlyConnection` apunta a una réplica dedicada, `ReadReplicaHealthGuard` monitorea la disponibilidad y el lag (`pg_last_xact_replay_timestamp()`); si la réplica falla al conectar o supera `Database:ReplicaMaxLagSeconds` (default `30` s), el enrutador realiza *circuit-breaker* temporal hacia `DefaultConnection` por `Database:ReplicaFallbackSeconds` (default `30` s) registrando advertencia estructurada en logs, sin interrumpir reportes ni auditoría.
 
 ---
 
@@ -50,7 +50,7 @@ Tabla centralizada en PostgreSQL (`snake_case`, PK `bigint GENERATED BY DEFAULT 
 | `db_user` | `varchar(128)` | Usuario de motor PostgreSQL (`session_user`). |
 | `client_addr` | `inet NULL` | Dirección IP cliente vista por PostgreSQL (`inet_client_addr()`). |
 | `application_name` | `varchar(128) NULL` | `current_setting('application_name', true)`. |
-| `transaction_id` | `bigint` | Identificador de transacción PostgreSQL (`txid_current()`). |
+| `transaction_id` | `bigint` | Identificador de transacción PostgreSQL (`pg_current_xact_id()::text::bigint`). |
 | `request_id` | `varchar(64) NULL` | Correlación HTTP (`app.request_id`). |
 | `old_values` | `jsonb NULL` | Valores previos sanitizados (solo campos cambiados en `UPDATE`/`SOFT_DELETE`; fila completa en `DELETE`). |
 | `new_values` | `jsonb NULL` | Valores nuevos sanitizados (fila completa en `INSERT`; solo campos cambiados en `UPDATE`/`SOFT_DELETE`). |
@@ -69,9 +69,12 @@ Reglas obligatorias:
 - **Trámites y evaluaciones**: `social_services`, `internships`, `social_service_evaluations`, `social_service_activity_assessments`, `internship_evaluations`
 - **Documentación y calidad**: `expedient_documents`, `non_conformances`, `document_series`, `document_templates`, `document_template_versions`
 
-### 2.3 Contrato API — `GET /api/audit-logs`
+### 2.3 Contrato API — `GET /api/audit-logs` y `GET /api/audit-logs/records`
 
-- **Acceso**: Exclusivo `department_head` (`403` para otros roles). **Solo lectura** (sin `POST`/`PUT`/`PATCH`/`DELETE`).
+- **Acceso `GET /api/audit-logs` (Bitácora de Eventos):** `admin` y `department_head` (`403` para otros roles). **Solo lectura** (sin `POST`/`PUT`/`PATCH`/`DELETE`).
+- **Acceso `GET /api/audit-logs/records` (Auditoría de Registros):** exclusivo `admin` (`403` para otros roles, incluido `department_head`). **Solo lectura** sobre `TecNMReadOnlyDbContext` con `IgnoreQueryFilters()` para inspeccionar registros activos y eliminados lógicamente (`created_at`, `created_by`, `updated_at`, `updated_by`, `deleted_at`, `deleted_by`) con actores resueltos a nombre/correo.
+  - **Entidades soportadas (`entity`):** `users`, `students`, `companies`, `agreements`, `social_services`, `internships`, `expedient_documents`, `non_conformances`, `careers`, `academic_periods`, `activity_types`, `social_service_programs`, `institutional_authorities`, `document_series`.
+  - **Query params:** `entity` (default `students`), `status` (`all` | `active` | `deleted`, default `all`), `search`, `actorUserId`, `from` / `to` (rango inclusivo sobre `updated_at`), `page` (default `1`), `pageSize` (default `25`, máx `100`).
 - **Origen de datos**: `TecNMReadOnlyDbContext` (réplica con fallback automático).
 - **Query params**:
   - `page` (default `1`), `pageSize` (default `25`, máx `100`)
@@ -109,7 +112,10 @@ export interface AuditLogResponse {
 
 ### 2.4 Vista Frontend Vue 3 (`/audit`)
 
-- Ruta `/audit` (módulo `frontend/src/modules/audit/`), protegida por guard de rol `roles: ['department_head']` y enlace visible en `MainLayout` únicamente para `department_head`.
+- Ruta `/audit` (módulo `frontend/src/modules/audit/`), protegida por guard de rol `roles: ['admin', 'department_head']` y enlace visible en `MainLayout` para `admin` y `department_head`.
+- Dos pestañas:
+  1. **Bitácora de Eventos** (`admin` y `department_head`): vista existente de `audit_logs`.
+  2. **Auditoría de Registros** (exclusiva `admin`): tabla paginada con selector de entidad, filtro `Todos / Activos / Eliminados`, buscador, columnas de creación/actualización/borrado lógico con usuario resuelto y acción **«Ver historial»** que salta a la Bitácora de Eventos prefiltrada por `tableName` y `recordPk`.
 - Estrictamente de **solo lectura**: sin botones ni formularios de edición o borrado.
 - Diseño ejecutivo `100dvh` sin scroll exterior en escritorio (`>= 901px`), con desplazamiento interno exclusivo en la tabla de eventos y flujo vertical responsivo en móvil (`<= 900px`).
 - Funcionalidades:
@@ -122,11 +128,11 @@ export interface AuditLogResponse {
 
 ## 3. Respaldos Automatizados y Disaster Recovery
 
-- **Sin contenedor adicional**: scripts nativos multiplataforma en `scripts/backup/` (`PowerShell` + `Bash`) programados con **Windows Task Scheduler** y **cron en Linux**.
-- **Alcance dual**: respaldan y restauran tanto PostgreSQL (`pgdata` + `pg_wal_archive`) como los documentos persistentes del volumen `storage_data` (`/app/storage`).
-- **Modos de respaldo (`backup-db.{ps1,sh}`)**:
-  - `full` (semanal): `pg_basebackup` con `--manifest-checksums=SHA256` + `pg_verifybackup` + archivo `tar.gz` de `storage_data` con SHA-256.
-  - `incremental` (diario): `pg_basebackup --incremental=<ultimo_manifest>` nativo de PostgreSQL 18 + `pg_verifybackup` + respaldo incremental de `storage_data` (escala automáticamente a `full` si no existe base previa).
-  - `logical` (bajo demanda / pre-migración): `pg_dump -Fc -Z 6` validado con `pg_restore --list`.
-- **Verificación (`verify-backup.{ps1,sh}`)**: reconstruye la cadena `full + incrementales` en un contenedor efímero con `pg_combinebackup`, valida con `pg_verifybackup` y comprueba lectura de tablas críticas.
-- **Procedimiento DR**: documentado paso a paso en [DISASTER_RECOVERY.md](file:///c:/Dev/tecnm-sspp/docs/operations/DISASTER_RECOVERY.md).
+- **Sin contenedor adicional:** scripts nativos multiplataforma en `scripts/backup/` (`Bash` + `PowerShell`) programados con **cron en Linux** y **Windows Task Scheduler**.
+- **Alcance dual:** respaldan y restauran la base de datos `POSTGRES_DB` (PostgreSQL 19) y los documentos persistentes del volumen Docker `tecnm_storage_data` (`/app/storage`).
+- **Delimitación de responsabilidades:** en un servidor institucional compartido, el administrador del servidor gestiona el clúster físico, WAL global y servicio `postgresql`; el equipo SSPP gestiona respaldos lógicos aislados de `POSTGRES_DB` y del volumen `tecnm_storage_data`.
+- **Modos de respaldo (`backup-db.{sh,ps1}`):**
+  - `logical` **(por defecto en servidor institucional)**: `pg_dump -Fc -Z 6` ejecutado con binarios nativos **PostgreSQL 19** contra `POSTGRES_HOST_CLI:POSTGRES_PORT`, validado con `pg_restore --list` y checksum SHA-256 + respaldo de `tecnm_storage_data` (`tar.gz` con imagen ligera `alpine:3.21`).
+  - `full` / `incremental` **(opcional, solo servidor dedicado con usuario `REPLICATION`)**: `pg_basebackup` nativo de PostgreSQL 19 (`--incremental` con `--manifest-checksums=SHA256`) + `pg_verifybackup`.
+- **Verificación (`verify-backup.{sh,ps1}`):** valida respaldos lógicos (o cadenas físicas en servidor dedicado) restaurando en un contenedor efímero `postgres:19-alpine` y comprobando conteos de tablas críticas.
+- **Procedimiento DR:** documentado paso a paso en [DISASTER_RECOVERY.md](file:///c:/Dev/tecnm-sspp/docs/operations/DISASTER_RECOVERY.md).

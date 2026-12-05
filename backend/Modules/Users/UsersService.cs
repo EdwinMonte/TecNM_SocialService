@@ -100,6 +100,8 @@ public sealed class UsersService(TecNMDbContext dbContext, ICurrentUser currentU
         var (email, firstName, firstSurname, secondSurname, roles) = await ValidateAndResolveAsync(
             request.Email, request.FirstName, request.FirstSurname, request.SecondSurname, request.Roles, null, cancellationToken);
 
+        EnsureCanAssignRoles(roles);
+
         var user = new User
         {
             Username = email,
@@ -132,6 +134,9 @@ public sealed class UsersService(TecNMDbContext dbContext, ICurrentUser currentU
         var (email, firstName, firstSurname, secondSurname, roles) = await ValidateAndResolveAsync(
             request.Email, request.FirstName, request.FirstSurname, request.SecondSurname, request.Roles, id, cancellationToken);
 
+        EnsureCanManageTargetUser(user);
+        EnsureCanAssignRoles(roles);
+
         var targetRoleIds = roles.Select(r => r.Id).ToHashSet();
         var existingAssignments = user.UserRoles.Where(ur => ur.DeletedAt == null).ToList();
         var existingRoleIds = existingAssignments.Select(ur => ur.RoleId).ToHashSet();
@@ -139,9 +144,16 @@ public sealed class UsersService(TecNMDbContext dbContext, ICurrentUser currentU
         var identityOrRolesChanged = !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase)
             || !existingRoleIds.SetEquals(targetRoleIds);
 
-        if (currentUser.Id == user.Id && !roles.Any(r => r.Name == "department_head"))
+        if (currentUser.Id == user.Id)
         {
-            throw new BusinessRuleException("users.cannot_remove_own_admin_role", "No puedes retirar tu propio rol de Jefatura de Vinculación.");
+            if (currentUser.IsInRole("admin") && !roles.Any(r => r.Name == "admin"))
+            {
+                throw new BusinessRuleException("users.cannot_remove_own_admin_role", "No puedes retirar tu propio rol de Administrador.");
+            }
+            if (!currentUser.IsInRole("admin") && currentUser.IsInRole("department_head") && !roles.Any(r => r.Name == "department_head"))
+            {
+                throw new BusinessRuleException("users.cannot_remove_own_admin_role", "No puedes retirar tu propio rol de Jefatura de Vinculación.");
+            }
         }
 
         user.Email = email;
@@ -167,8 +179,13 @@ public sealed class UsersService(TecNMDbContext dbContext, ICurrentUser currentU
 
     public async Task<UserDetail> SetStatusAsync(long id, bool isActive, CancellationToken cancellationToken = default)
     {
-        var user = await dbContext.Users.SingleOrDefaultAsync(u => u.Id == id, cancellationToken)
+        var user = await dbContext.Users
+            .Include(u => u.UserRoles.Where(ur => ur.DeletedAt == null))
+            .ThenInclude(ur => ur.Role)
+            .SingleOrDefaultAsync(u => u.Id == id, cancellationToken)
             ?? throw new NotFoundException("users.not_found", $"Usuario con id {id} no encontrado.");
+
+        EnsureCanManageTargetUser(user);
 
         if (!isActive && currentUser.Id == user.Id)
         {
@@ -187,8 +204,13 @@ public sealed class UsersService(TecNMDbContext dbContext, ICurrentUser currentU
 
     public async Task DeleteAsync(long id, CancellationToken cancellationToken = default)
     {
-        var user = await dbContext.Users.SingleOrDefaultAsync(u => u.Id == id, cancellationToken)
+        var user = await dbContext.Users
+            .Include(u => u.UserRoles.Where(ur => ur.DeletedAt == null))
+            .ThenInclude(ur => ur.Role)
+            .SingleOrDefaultAsync(u => u.Id == id, cancellationToken)
             ?? throw new NotFoundException("users.not_found", $"Usuario con id {id} no encontrado.");
+
+        EnsureCanManageTargetUser(user);
 
         if (currentUser.Id == user.Id)
         {
@@ -207,6 +229,23 @@ public sealed class UsersService(TecNMDbContext dbContext, ICurrentUser currentU
             .OrderBy(r => r.Id)
             .Select(r => new RoleItem(r.Id, r.Name, r.Description))
             .ToListAsync(cancellationToken);
+
+    private void EnsureCanAssignRoles(IEnumerable<Role> targetRoles)
+    {
+        if (!currentUser.IsInRole("admin") && targetRoles.Any(r => r.Name == "admin"))
+        {
+            throw new AppException(403, "users.admin_role_restricted", "Solo un Administrador puede asignar o gestionar el rol admin.");
+        }
+    }
+
+    private void EnsureCanManageTargetUser(User targetUser)
+    {
+        var targetIsAdmin = targetUser.UserRoles.Any(ur => ur.DeletedAt == null && ur.Role != null && ur.Role.Name == "admin");
+        if (!currentUser.IsInRole("admin") && targetIsAdmin)
+        {
+            throw new AppException(403, "users.admin_account_protected", "Solo un Administrador puede modificar, desactivar o eliminar una cuenta con rol admin.");
+        }
+    }
 
     private async Task<(string Email, string FirstName, string FirstSurname, string? SecondSurname, List<Role> Roles)> ValidateAndResolveAsync(
         string? rawEmail,

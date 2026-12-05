@@ -17,12 +17,17 @@ Especificación canónica para la configuración estricta de secretos (`.env`), 
 
 | Variable | Obligatoria | Descripción |
 | :--- | :---: | :--- |
-| `POSTGRES_DB` | Sí | Nombre de la base de datos PostgreSQL. |
-| `POSTGRES_USER` | Sí | Usuario de aplicación PostgreSQL. |
-| `POSTGRES_PASSWORD` | Sí | Contraseña de PostgreSQL (sin valor por defecto). |
-| `POSTGRES_REPLICATION_USER` | Sí | Usuario dedicado de replicación física (`REPLICATION LOGIN`). |
-| `POSTGRES_REPLICATION_PASSWORD` | Sí | Contraseña del usuario de replicación (sin valor por defecto). |
-| `ConnectionStrings__ReadOnlyConnection` | No | Cadena hacia la réplica de solo lectura (`db_replica`). Si se omite en local, usa `DefaultConnection`. |
+| `POSTGRES_HOST` | No | Host de PostgreSQL 19 visto desde el contenedor `backend` (default `host.docker.internal`). |
+| `POSTGRES_HOST_CLI` | No | Host de PostgreSQL 19 visto desde el host/shell para scripts CLI (`init-host-db.sh`, `backup-db.sh`; si se omite, `host.docker.internal` se resuelve a `127.0.0.1`). |
+| `POSTGRES_PORT` | No | Puerto de PostgreSQL 19 (default `5432`). |
+| `POSTGRES_DB` | Sí | Nombre de la base de datos PostgreSQL 19. |
+| `POSTGRES_USER` | Sí | Usuario de aplicación PostgreSQL 19 (mínimo privilegio sobre `POSTGRES_DB`). |
+| `POSTGRES_PASSWORD` | Sí | Contraseña de PostgreSQL 19 (sin valor por defecto). |
+| `POSTGRES_SSL_MODE` | No | Política TLS de Npgsql (`Prefer`, `Require`, `VerifyFull`; default `Prefer`). |
+| `POSTGRES_MAINTENANCE_DB` | No | Base de mantenimiento usada solo en Escenario B (`CREATEDB`) para comprobar/crear `POSTGRES_DB` (default `postgres`). |
+| `DB_READONLY_CONNECTION_STRING` | No | Cadena opcional hacia una réplica de solo lectura. Si se omite o queda vacía, `TecNMReadOnlyDbContext` usa automáticamente `DefaultConnection`. |
+| `POSTGRES_REPLICATION_USER` | No | Usuario de replicación física (`REPLICATION LOGIN`); requerido solo con `docker-compose.local-db.yml --profile replica` o servidor dedicado con réplica. |
+| `POSTGRES_REPLICATION_PASSWORD` | No | Contraseña del usuario de replicación (solo cuando aplica replicación física). |
 | `Database__ReplicaMaxLagSeconds` | No | Lag máximo tolerado en segundos antes de fallback al primario (default `30`). |
 | `Database__ReplicaFallbackSeconds` | No | Ventana de enfriamiento del fallback al primario en segundos (default `30`). |
 | `Jwt__SecretKey` | Sí | Llave simétrica HMAC-SHA256 de al menos 32 bytes UTF-8. |
@@ -56,7 +61,7 @@ Al arrancar, `SecurityConfigurationValidator` valida:
 3. `Jwt:Issuer`, `Jwt:Audience` no vacíos y `Jwt:LifetimeHours == 8`.
 4. `Cors:AllowedOrigin` con al menos un origen válido (HTTPS absoluto o loopback local).
 5. Todo cliente habilitado en `Integration:Clients` debe definir `Name` no vacío y `Key` de al menos 32 bytes UTF-8.
-6. En entornos productivos (`!Development && !Testing`), se rechazan secretos con valores placeholder o conocidos de desarrollo (`tecnm_dev_pass`, `CHANGE_ME`, `reemplazar_con`, `tu_password_aqui`, `TecNM_SSPP_Secret_Key_Dev_2026`, `dev-tecnm-sspp-integration-key-2026`).
+6. En entornos productivos (`!Development && !Testing`), se rechazan secretos con valores placeholder o conocidos de desarrollo (`tecnm_dev_pass`, `CHANGE_ME`, `REPLACE_ME`, `reemplazar_con`, `tu_password_aqui`, `TecNM_SSPP_Secret_Key_Dev_2026`, `dev-tecnm-sspp-integration-key-2026`).
 
 ---
 
@@ -66,14 +71,14 @@ Todos los servicios en `docker-compose.yml` definen `deploy.resources.limits` (`
 
 | Servicio | Contenedor | CPU Limit (default) | CPU Reservation | RAM Limit (default) | RAM Reservation | PIDs Limit | Tuning Adicional |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| `db` | `tecnm_postgres` | `1.0` (`DB_CPU_LIMIT`) | `0.25` | `512M` (`DB_MEMORY_LIMIT`) | `128M` | `100` | `shared_buffers=128MB`, `work_mem=4MB`, `max_connections=50`, `wal_level=replica`, `summarize_wal=on`, `archive_mode=on` |
-| `db_replica` | `tecnm_postgres_replica` | `0.5` (`DB_REPLICA_CPU_LIMIT`) | `0.15` | `256M` (`DB_REPLICA_MEMORY_LIMIT`) | `96M` | `80` | `hot_standby=on`, `hot_standby_feedback=on`, `max_standby_streaming_delay=60s` |
-| `backend` | `tecnm_backend` | `1.0` (`BACKEND_CPU_LIMIT`) | `0.25` | `512M` (`BACKEND_MEMORY_LIMIT`) | `128M` | `128` | `DOTNET_GCHeapHardLimitPercent=75` |
-| `frontend` | `tecnm_frontend` | `0.5` (`FRONTEND_CPU_LIMIT`) | `0.10` | `128M` (`FRONTEND_MEMORY_LIMIT`) | `32M` | `64` | Nginx Alpine ligero |
+| `backend` | `tecnm_backend` | `1.0` (`BACKEND_CPU_LIMIT`) | `0.25` | `512M` (`BACKEND_MEMORY_LIMIT`) | `128M` | `128` | `DOTNET_GCHeapHardLimitPercent=75`, conecta a PostgreSQL 19 externo vía `host.docker.internal` |
+| `frontend` | `tecnm_frontend` | `0.5` (`FRONTEND_CPU_LIMIT`) | `0.10` | `128M` (`FRONTEND_MEMORY_LIMIT`) | `32M` | `64` | Nginx Alpine ligero (único puerto HTTPS `6070:443`) |
 | `cadvisor` *(perfil `monitoring`)* | `tecnm_cadvisor` | `0.25` | `0.05` | `128M` | `64M` | `64` | Solo `127.0.0.1:8081` |
 | `prometheus` *(perfil `monitoring`)* | `tecnm_prometheus` | `0.25` | `0.05` | `256M` | `64M` | `64` | Retención `15d`, solo `127.0.0.1:9090` |
+| `db` *(solo `docker-compose.local-db.yml`)* | `tecnm_postgres` | `1.0` (`DB_CPU_LIMIT`) | `0.25` | `512M` (`DB_MEMORY_LIMIT`) | `128M` | `100` | `postgres:19-alpine` solo para desarrollo local |
+| `db_replica` *(solo `local-db.yml --profile replica`)* | `tecnm_postgres_replica` | `0.5` (`DB_REPLICA_CPU_LIMIT`) | `0.15` | `256M` (`DB_REPLICA_MEMORY_LIMIT`) | `96M` | `80` | `postgres:19-alpine` Hot Standby opcional en local |
 
-> **Presupuesto base (sin monitoreo, incluye réplica):** máximo ~1.41 GB RAM y 3.0 vCPU.
+> **Presupuesto base en servidor institucional (sin monitoreo, PostgreSQL 19 nativo en host):** máximo ~640 MB RAM y 1.5 vCPU.
 
 ---
 
@@ -81,7 +86,7 @@ Todos los servicios en `docker-compose.yml` definen `deploy.resources.limits` (`
 
 ### 3.1 Perfil Opcional `monitoring` (cAdvisor + Prometheus)
 
-- **No se inicia por defecto:** `docker compose up -d` levanta únicamente `db`, `backend` y `frontend`.
+- **No se inicia por defecto:** `docker compose up -d` levanta únicamente `backend` y `frontend` (PostgreSQL 19 corre nativamente en el servidor institucional).
 - **Acceso exclusivo en localhost:** cAdvisor (`http://127.0.0.1:8081`) y Prometheus (`http://127.0.0.1:9090`) se publican exclusivamente en `127.0.0.1`.
 - **Preparado para Grafana:** Prometheus opera en la red interna `monitoring_net` con el nombre de servicio `prometheus:9090`, permitiendo conectar Grafana posteriormente sin alterar la configuración base.
 - **Reglas de alerta (`monitoring/alerts.yml`):**
