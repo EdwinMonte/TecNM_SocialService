@@ -2,8 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { ChartData, ChartOptions } from 'chart.js'
-import { problemMessage } from '../../../shared/api/problemDetails'
-import { defaultProcess } from '../../../shared/composables/useSession'
+import { problemCode, problemMessage } from '../../../shared/api/problemDetails'
+import { defaultProcess, hasRole } from '../../../shared/composables/useSession'
 import { useRealtimeRefresh } from '../../../shared/composables/useRealtime'
 import { useTheme } from '../../../shared/composables/useTheme'
 import { UiAlert, UiBadge, UiBasePage, UiButton, UiCard, UiChart } from '../../../shared/components'
@@ -47,6 +47,8 @@ const activityTypeOptions = ref<OptionItem[]>([])
 const isLoading = ref(true)
 const isExporting = ref(false)
 const errorMessage = ref('')
+const isMissingPeriods = ref(false)
+const canManagePeriods = computed(() => hasRole('admin', 'department_head'))
 const analyticsPanelRef = ref<InstanceType<typeof AnalyticsDashboardPanel> | null>(null)
 
 function parseQueryInt(val: unknown): number | undefined {
@@ -214,6 +216,7 @@ async function loadData(): Promise<void> {
   const request = ++sequence
   isLoading.value = true
   errorMessage.value = ''
+  isMissingPeriods.value = false
 
   try {
     const syParam = filters.timeScope === 'school_year' ? filters.schoolYear : undefined
@@ -236,7 +239,11 @@ async function loadData(): Promise<void> {
     analytics.value = null
     stats.value = null
     rep911.value = null
-    errorMessage.value = problemMessage(err, 'Error al cargar estadísticas institucionales.')
+    if (problemCode(err) === 'academic_periods.not_found') {
+      isMissingPeriods.value = true
+    } else {
+      errorMessage.value = problemMessage(err, 'Error al cargar estadísticas institucionales.')
+    }
   } finally {
     if (request === sequence) isLoading.value = false
   }
@@ -377,7 +384,29 @@ useRealtimeRefresh(
       </div>
     </header>
 
-    <UiAlert v-if="errorMessage" tone="danger">
+    <UiAlert v-if="isMissingPeriods" tone="info">
+      <div class="error-row">
+        <span>
+          Aún no hay periodos académicos registrados.
+          <template v-if="canManagePeriods">
+            Registra y activa el periodo vigente para consultar estadísticas y el Reporte 911.
+          </template>
+          <template v-else>
+            Solicita a Jefatura de Vinculación o Administración el alta del periodo vigente.
+          </template>
+        </span>
+        <UiButton
+          v-if="canManagePeriods"
+          variant="primary"
+          size="sm"
+          @click="router.push('/catalogs/academic-periods')"
+        >
+          Configurar periodos académicos
+        </UiButton>
+      </div>
+    </UiAlert>
+
+    <UiAlert v-else-if="errorMessage" tone="danger">
       <div class="error-row">
         <span>{{ errorMessage }}</span>
         <UiButton variant="secondary" size="sm" @click="loadData">Reintentar</UiButton>

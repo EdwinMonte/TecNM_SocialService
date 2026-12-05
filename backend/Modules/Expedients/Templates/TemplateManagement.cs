@@ -16,25 +16,138 @@ public sealed class TemplateManagement(TecNMDbContext db, ICurrentUser user, Tim
     public async Task<List<TemplateSummary>> ListAsync(CancellationToken ct)
     {
         var areas = new[] { "social_service", "internship" }.Where(CanManage).ToArray();
-        return await Templates.AsNoTracking().Where(t => areas.Contains(t.Area)).OrderBy(t => t.Area).ThenBy(t => t.Key)
-            .Select(t => new TemplateSummary(t.Key, t.Area, t.Mode, t.ActiveVersionId, t.Revision,
-                Versions.Where(v => v.TemplateKey == t.Key && v.PublishedAt == null).Select(v => (long?)v.Id).SingleOrDefault()))
+        var templates = await Templates.AsNoTracking().Where(t => areas.Contains(t.Area)).OrderBy(t => t.Area).ThenBy(t => t.Key)
+            .Select(t => new
+            {
+                t.Key,
+                t.Area,
+                t.Mode,
+                t.ActiveVersionId,
+                t.Revision,
+                DraftId = Versions.Where(v => v.TemplateKey == t.Key && v.PublishedAt == null).Select(v => (long?)v.Id).SingleOrDefault()
+            })
             .ToListAsync(ct);
+
+        var keys = templates.Select(t => t.Key).ToArray();
+        var activeIds = templates.Where(t => t.ActiveVersionId.HasValue).Select(t => t.ActiveVersionId!.Value).ToHashSet();
+        var activatedIds = (await db.Set<DocumentTemplateActivation>().AsNoTracking()
+            .Where(a => keys.Contains(a.TemplateKey))
+            .Select(a => a.VersionId)
+            .Distinct()
+            .ToListAsync(ct)).ToHashSet();
+
+        var published = await Versions.AsNoTracking()
+            .Where(v => keys.Contains(v.TemplateKey) && v.PublishedAt != null)
+            .OrderBy(v => v.Id)
+            .Select(v => new { v.TemplateKey, v.Id, v.AuthorityCompatibilityForId })
+            .ToListAsync(ct);
+
+        var versionNumbers = new Dictionary<long, int>();
+        foreach (var group in published.GroupBy(v => v.TemplateKey))
+        {
+            var seq = 0;
+            foreach (var v in group)
+            {
+                if (IsHiddenCompatibilityVersion(v.AuthorityCompatibilityForId, v.Id, activeIds, activatedIds))
+                    continue;
+                versionNumbers[v.Id] = ++seq;
+            }
+        }
+
+        return templates.Select(t => new TemplateSummary(
+            t.Key,
+            t.Area,
+            t.Mode,
+            t.ActiveVersionId,
+            t.Revision,
+            t.DraftId,
+            t.ActiveVersionId is long activeId && versionNumbers.TryGetValue(activeId, out var num) ? num : null))
+            .ToList();
     }
 
     public async Task<List<TemplateVersionSummary>> HistoryAsync(string key, CancellationToken ct)
     {
-        await GetTemplate(key, ct);
-        return await Versions.AsNoTracking().Where(v => v.TemplateKey == key).OrderByDescending(v => v.Id)
-            .Select(v => new TemplateVersionSummary(v.Id, v.CreatedAt, v.PublishedAt, v.Sha256)).ToListAsync(ct);
+        var template = await GetTemplate(key, ct);
+        var (versionNumbers, visibleIds) = await ResolveVisibleVersionNumbersAsync(key, template.ActiveVersionId, ct);
+        var versions = await Versions.AsNoTracking()
+            .Where(v => v.TemplateKey == key)
+            .OrderByDescending(v => v.Id)
+            .Select(v => new { v.Id, v.CreatedAt, v.PublishedAt, v.Sha256 })
+            .ToListAsync(ct);
+
+        return versions
+            .Where(v => v.PublishedAt is null || visibleIds.Contains(v.Id))
+            .Select(v => new TemplateVersionSummary(
+                v.Id,
+                v.CreatedAt,
+                v.PublishedAt,
+                v.Sha256,
+                versionNumbers.TryGetValue(v.Id, out var num) ? num : 0))
+            .ToList();
     }
 
     public async Task<List<TemplateActivationSummary>> ActivationsAsync(string key, CancellationToken ct)
     {
-        await GetTemplate(key, ct);
-        return await db.Set<DocumentTemplateActivation>().AsNoTracking().Where(a => a.TemplateKey == key).OrderByDescending(a => a.Id)
-            .Select(a => new TemplateActivationSummary(a.PreviousVersionId, a.VersionId, a.Action, a.ActorId, a.Reason, a.CreatedAt)).ToListAsync(ct);
+        var template = await GetTemplate(key, ct);
+        var (versionNumbers, _) = await ResolveVisibleVersionNumbersAsync(key, template.ActiveVersionId, ct);
+        var activations = await db.Set<DocumentTemplateActivation>().AsNoTracking()
+            .Where(a => a.TemplateKey == key)
+            .OrderByDescending(a => a.Id)
+            .Select(a => new { a.PreviousVersionId, a.VersionId, a.Action, a.ActorId, a.Reason, a.CreatedAt })
+            .ToListAsync(ct);
+
+        return activations
+            .Select(a => new TemplateActivationSummary(
+                a.PreviousVersionId,
+                a.VersionId,
+                a.Action,
+                a.ActorId,
+                a.Reason,
+                a.CreatedAt,
+                versionNumbers.TryGetValue(a.VersionId, out var num) ? num : null))
+            .ToList();
     }
+
+    private async Task<(Dictionary<long, int> Numbers, HashSet<long> VisibleIds)> ResolveVisibleVersionNumbersAsync(
+        string key,
+        long? activeVersionId,
+        CancellationToken ct)
+    {
+        var activeIds = activeVersionId.HasValue ? new HashSet<long> { activeVersionId.Value } : new HashSet<long>();
+        var activatedIds = (await db.Set<DocumentTemplateActivation>().AsNoTracking()
+            .Where(a => a.TemplateKey == key)
+            .Select(a => a.VersionId)
+            .Distinct()
+            .ToListAsync(ct)).ToHashSet();
+
+        var published = await Versions.AsNoTracking()
+            .Where(v => v.TemplateKey == key && v.PublishedAt != null)
+            .OrderBy(v => v.Id)
+            .Select(v => new { v.Id, v.AuthorityCompatibilityForId })
+            .ToListAsync(ct);
+
+        var numbers = new Dictionary<long, int>();
+        var visible = new HashSet<long>();
+        var seq = 0;
+        foreach (var v in published)
+        {
+            if (IsHiddenCompatibilityVersion(v.AuthorityCompatibilityForId, v.Id, activeIds, activatedIds))
+                continue;
+            numbers[v.Id] = ++seq;
+            visible.Add(v.Id);
+        }
+
+        return (numbers, visible);
+    }
+
+    private static bool IsHiddenCompatibilityVersion(
+        long? authorityCompatibilityForId,
+        long versionId,
+        HashSet<long> activeIds,
+        HashSet<long> activatedIds) =>
+        authorityCompatibilityForId is not null &&
+        !activeIds.Contains(versionId) &&
+        !activatedIds.Contains(versionId);
 
     public async Task<TemplateVersionDetail> DetailAsync(string key, long id, CancellationToken ct)
     {

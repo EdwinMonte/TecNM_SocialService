@@ -9,6 +9,10 @@ export function problemFields(error: any): Record<string, string[]> {
   }
   return fields
 }
+export function problemCode(error: any): string {
+  const code = error?.response?.data?.code
+  return typeof code === 'string' ? code : ''
+}
 export function problemMessage(error: any, fallback: string): string {
   const problem = error?.response?.data
   const fields = Object.values(problemFields(error)).flat()

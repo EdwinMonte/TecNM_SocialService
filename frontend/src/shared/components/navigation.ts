@@ -12,6 +12,7 @@ export type NavIconName =
   | 'pnc'
   | 'audit'
   | 'careers'
+  | 'periods'
   | 'companies'
   | 'authority'
   | 'activities'

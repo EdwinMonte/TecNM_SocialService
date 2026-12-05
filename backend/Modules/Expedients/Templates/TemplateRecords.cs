@@ -73,9 +73,9 @@ internal sealed class DocumentTemplateActivation
     public DateTimeOffset CreatedAt { get; set; }
 }
 
-public sealed record TemplateSummary(string Key, string Area, string Mode, long? ActiveVersionId, uint Revision, long? DraftId);
-public sealed record TemplateVersionSummary(long Id, DateTimeOffset CreatedAt, DateTimeOffset? PublishedAt, string Sha256);
-public sealed record TemplateActivationSummary(long? PreviousVersionId, long VersionId, string Action, long? ActorId, string Reason, DateTimeOffset CreatedAt);
+public sealed record TemplateSummary(string Key, string Area, string Mode, long? ActiveVersionId, uint Revision, long? DraftId, int? ActiveVersionNumber = null);
+public sealed record TemplateVersionSummary(long Id, DateTimeOffset CreatedAt, DateTimeOffset? PublishedAt, string Sha256, int VersionNumber = 0);
+public sealed record TemplateActivationSummary(long? PreviousVersionId, long VersionId, string Action, long? ActorId, string Reason, DateTimeOffset CreatedAt, int? VersionNumber = null);
 public sealed record TemplateVersionDetail(long Id, uint Revision, DateTimeOffset? PublishedAt,
     OfficialPdfService.TemplateDefinition Layout, OfficialPdfService.Field[] Slots,
     TemplateLogoPlacement[] Logos, bool CanAdoptAuthorityBase);

@@ -1,22 +1,33 @@
 <script setup lang="ts">
-import { problemMessage } from '../../../shared/api/problemDetails'
-import { onMounted, ref } from 'vue'
+import { problemCode, problemMessage } from '../../../shared/api/problemDetails'
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { UiAlert, UiBasePage, UiButton, UiCard } from '../../../shared/components'
 import { useRealtimeRefresh } from '../../../shared/composables/useRealtime'
+import { hasRole } from '../../../shared/composables/useSession'
 import { getDashboardMetrics } from '../api/reportsApi'
 import type { DashboardMetrics } from '../types/reports'
 
+const router = useRouter()
+const canManagePeriods = computed(() => hasRole('admin', 'department_head'))
 const data = ref<DashboardMetrics | null>(null)
 const isLoading = ref(true)
 const errorMessage = ref('')
+const isMissingPeriods = ref(false)
 
 async function loadData() {
   isLoading.value = true
   errorMessage.value = ''
+  isMissingPeriods.value = false
   try {
     data.value = await getDashboardMetrics()
   } catch (err: any) {
-    errorMessage.value = problemMessage(err, 'Error al cargar métricas de Vinculación')
+    if (problemCode(err) === 'academic_periods.not_found') {
+      data.value = null
+      isMissingPeriods.value = true
+    } else {
+      errorMessage.value = problemMessage(err, 'Error al cargar métricas de Vinculación')
+    }
   } finally {
     isLoading.value = false
   }
@@ -49,7 +60,29 @@ useRealtimeRefresh(
       </div>
     </header>
 
-    <UiAlert v-if="errorMessage" tone="danger" class="compact-alert">{{ errorMessage }}</UiAlert>
+    <UiAlert v-if="isMissingPeriods" tone="info" class="compact-alert">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;">
+        <span>
+          Aún no hay periodos académicos registrados.
+          <template v-if="canManagePeriods">
+            Registra y activa el periodo vigente para habilitar los indicadores operativos.
+          </template>
+          <template v-else>
+            Solicita a Jefatura de Vinculación o Administración el alta del periodo vigente.
+          </template>
+        </span>
+        <UiButton
+          v-if="canManagePeriods"
+          variant="primary"
+          size="sm"
+          @click="router.push('/catalogs/academic-periods')"
+        >
+          Configurar periodos académicos
+        </UiButton>
+      </div>
+    </UiAlert>
+
+    <UiAlert v-else-if="errorMessage" tone="danger" class="compact-alert">{{ errorMessage }}</UiAlert>
 
     <div v-if="isLoading" class="loading-box">Cargando indicadores...</div>
 

@@ -97,6 +97,10 @@ const active = computed(() => {
           <path d="M3 9h18" />
           <path d="M9 21V9" />
         </svg>
+        <svg v-else-if="item.icon === 'periods'" viewBox="0 0 24 24">
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <path d="M16 2v4M8 2v4M3 10h18" />
+        </svg>
         <svg v-else viewBox="0 0 24 24">
           <circle cx="12" cy="12" r="3" />
           <path d="M3 12h6m6 0h6" />

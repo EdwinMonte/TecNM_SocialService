@@ -56,6 +56,11 @@ const viewer = ref(false)
 const reviewed = ref({ normal: false, long: false })
 const reason = ref('')
 const restoreId = ref<number>()
+const restoreVersionLabel = computed(() => {
+  if (!restoreId.value) return ''
+  const match = history.value.find((v) => v.id === restoreId.value)
+  return String(match?.versionNumber || restoreId.value)
+})
 const restoreDialogOpen = ref(false)
 const historyDialogOpen = ref(false)
 const confirmingDiscard = ref(false)
@@ -697,7 +702,13 @@ onMounted(() => action(list))
             </div>
             <strong class="template-rail-item__title">{{ labels[item.key] ?? item.key }}</strong>
             <div class="template-rail-item__meta">
-              <span>{{ item.activeVersionId ? `Activa v${item.activeVersionId}` : 'Sin publicar' }}</span>
+              <span>
+                {{
+                  item.activeVersionId
+                    ? `Activa v${item.activeVersionNumber ?? item.activeVersionId}`
+                    : 'Sin publicar'
+                }}
+              </span>
               <span v-if="item.draftId" class="draft-indicator">· Borrador #{{ item.draftId }}</span>
             </div>
           </button>
@@ -732,7 +743,11 @@ onMounted(() => action(list))
                     {{ templateMeta[item.key]?.code ?? item.key }}
                   </span>
                   <UiBadge :tone="item.draftId ? 'warning' : 'success'">
-                    {{ item.draftId ? `Borrador #${item.draftId}` : `v${item.activeVersionId ?? '—'}` }}
+                    {{
+                      item.draftId
+                        ? `Borrador #${item.draftId}`
+                        : `v${item.activeVersionNumber ?? item.activeVersionId ?? '—'}`
+                    }}
                   </UiBadge>
                 </div>
                 <h3>{{ labels[item.key] ?? item.key }}</h3>
@@ -756,7 +771,7 @@ onMounted(() => action(list))
               </span>
               <h2 class="selected-format-title">{{ labels[current.key] ?? current.key }}</h2>
               <UiBadge :tone="current.activeVersionId ? 'success' : 'warning'">
-                Versión activa {{ current.activeVersionId ?? 'Sin publicar' }}
+                Versión activa {{ current.activeVersionNumber ?? current.activeVersionId ?? 'Sin publicar' }}
               </UiBadge>
               <template v-if="draft">
                 <span class="draft-pill">Borrador #{{ draft.id }} · rev {{ draft.revision }}</span>
@@ -1237,7 +1252,7 @@ onMounted(() => action(list))
                     >
                       <div class="version-card__top">
                         <div class="version-card__identity">
-                          <strong class="version-card__title">Versión {{ version.id }}</strong>
+                          <strong class="version-card__title">Versión {{ version.versionNumber || version.id }}</strong>
                           <UiBadge :tone="current.activeVersionId === version.id ? 'success' : 'info'">
                             {{ current.activeVersionId === version.id ? 'Activa' : 'Histórica' }}
                           </UiBadge>
@@ -1316,7 +1331,7 @@ onMounted(() => action(list))
                         }}
                       </UiBadge>
                       <span class="activation-meta">
-                        <strong>v{{ event.versionId }}</strong> · {{ date(event.createdAt) }}
+                        <strong>v{{ event.versionNumber ?? event.versionId }}</strong> · {{ date(event.createdAt) }}
                         <template v-if="event.actorId"> · Usuario #{{ event.actorId }}</template>
                       </span>
                       <span class="activation-reason">{{ event.reason }}</span>
@@ -1350,7 +1365,7 @@ onMounted(() => action(list))
             </thead>
             <tbody>
               <tr v-for="version in publishedHistory" :key="version.id">
-                <td><strong>Versión {{ version.id }}</strong></td>
+                <td><strong>Versión {{ version.versionNumber || version.id }}</strong></td>
                 <td>{{ date(version.publishedAt) }}</td>
                 <td>
                   <code class="hash-pill" :title="version.sha256">
@@ -1419,19 +1434,19 @@ onMounted(() => action(list))
     <!-- Modal de Restauración Auditada -->
     <UiDialog
       v-model="restoreDialogOpen"
-      :title="`Restaurar versión ${restoreId ?? ''}`"
+      :title="`Restaurar versión ${restoreVersionLabel}`"
       size="md"
     >
       <div class="restore-dialog-body">
         <p class="dialog-copy">
-          La <strong>versión {{ restoreId }}</strong> quedará activa para las nuevas aperturas de
+          La <strong>versión {{ restoreVersionLabel }}</strong> quedará activa para las nuevas aperturas de
           trámites.
         </p>
         <div class="inspector-box">
           <span class="inspector-box__tag">AUDITORÍA SGC</span>
           <div class="field-group">
             <label for="restore-reason-input">
-              Motivo para restaurar la versión {{ restoreId }}
+              Motivo para restaurar la versión {{ restoreVersionLabel }}
             </label>
             <input
               id="restore-reason-input"

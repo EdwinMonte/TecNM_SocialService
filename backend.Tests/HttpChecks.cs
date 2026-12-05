@@ -634,6 +634,15 @@ internal static class HttpChecks
         }
 
         var ppSummary = await Summary("pp-evaluation");
+        if (ppSummary.GetProperty("activeVersionNumber").GetInt32() != 2)
+            throw new Exception($"Expected sequential activeVersionNumber=2 for pp-evaluation after branding migration, got {ppSummary.GetProperty("activeVersionNumber").GetInt32()}.");
+        var ppHistory = await admin.GetFromJsonAsync<JsonElement>(pp + "/versions");
+        var ppSeqNumbers = ppHistory.EnumerateArray().Select(v => v.GetProperty("versionNumber").GetInt32()).ToArray();
+        if (!ppSeqNumbers.SequenceEqual([2, 1]))
+            throw new Exception($"Expected sequential versionNumbers [2, 1] for pp-evaluation, got [{string.Join(", ", ppSeqNumbers)}].");
+        var ppActivations = await admin.GetFromJsonAsync<JsonElement>(pp + "/activations");
+        if (ppActivations.EnumerateArray().Any(a => a.GetProperty("versionNumber").GetInt32() is < 1 or > 2))
+            throw new Exception("Activation history did not expose sequential per-template versionNumber.");
         var ppDraft = await GetJson(await admin.PostAsync(pp + "/draft", null));
         var placements = ppDraft.GetProperty("logos").Deserialize<TecNM.Api.Modules.Expedients.Templates.TemplateLogoPlacement[]>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
         if (placements.Length < 10) throw new Exception("The PP draft did not clone the approved logos.");

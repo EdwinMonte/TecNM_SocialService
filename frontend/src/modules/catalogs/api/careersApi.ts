@@ -1,6 +1,8 @@
 import { http } from '../../../shared/api/http'
 import type {
   AcademicPeriod,
+  AcademicPeriodFilterParams,
+  AcademicPeriodRequest,
   ActivityType,
   ActivityTypeFilterParams,
   ActivityTypeRequest,
@@ -81,6 +83,37 @@ export async function deleteActivityType(id: number): Promise<void> {
 
 export async function getCurrentPeriod(): Promise<AcademicPeriod> {
   return (await http.get<AcademicPeriod>('/academic-periods/current')).data
+}
+
+export async function getAcademicPeriods(
+  params?: AcademicPeriodFilterParams,
+): Promise<PagedResponse<AcademicPeriod>> {
+  const queryParams: Record<string, string | number | boolean> = {}
+  if (params?.page) queryParams.page = params.page
+  if (params?.pageSize) queryParams.pageSize = params.pageSize
+  if (params?.search) queryParams.search = params.search
+  if (params?.isActive !== undefined && params?.isActive !== null) queryParams.isActive = params.isActive
+  if (params?.sort) queryParams.sort = params.sort
+  return (await http.get<PagedResponse<AcademicPeriod>>('/academic-periods', { params: queryParams })).data
+}
+
+export async function createAcademicPeriod(request: AcademicPeriodRequest): Promise<AcademicPeriod> {
+  return (await http.post<AcademicPeriod>('/academic-periods', request)).data
+}
+
+export async function updateAcademicPeriod(
+  id: number,
+  request: AcademicPeriodRequest,
+): Promise<AcademicPeriod> {
+  return (await http.put<AcademicPeriod>(`/academic-periods/${id}`, request)).data
+}
+
+export async function activateAcademicPeriod(id: number): Promise<AcademicPeriod> {
+  return (await http.post<AcademicPeriod>(`/academic-periods/${id}/activate`)).data
+}
+
+export async function deleteAcademicPeriod(id: number): Promise<void> {
+  await http.delete(`/academic-periods/${id}`)
 }
 
 export async function getProgramOptions(): Promise<OptionItem[]> {

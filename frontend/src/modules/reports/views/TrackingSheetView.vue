@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { problemMessage } from '../../../shared/api/problemDetails'
+import { problemCode, problemMessage } from '../../../shared/api/problemDetails'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { defaultProcess, canReadProcess } from '../../../shared/composables/useSession'
+import { useRouter } from 'vue-router'
+import { defaultProcess, canReadProcess, hasRole } from '../../../shared/composables/useSession'
 import { useRealtimeRefresh } from '../../../shared/composables/useRealtime'
 import {
   UiAlert,
@@ -35,8 +36,11 @@ const careerOptions = ref<OptionItem[]>([])
 const companyOptions = ref<OptionItem[]>([])
 const activityTypeOptions = ref<OptionItem[]>([])
 
+const router = useRouter()
+const canManagePeriods = computed(() => hasRole('admin', 'department_head'))
 const isLoading = ref(true)
 const errorMessage = ref('')
+const isMissingPeriods = ref(false)
 let dataRequest = 0
 
 const tramiteType = ref<'social_service' | 'internship'>(defaultProcess.value)
@@ -232,6 +236,7 @@ async function loadData(): Promise<void> {
   const request = ++dataRequest
   isLoading.value = true
   errorMessage.value = ''
+  isMissingPeriods.value = false
   try {
     const res = await getTrackingData({
       periodId: selectedSchoolYear.value ? undefined : selectedPeriodId.value,
@@ -248,10 +253,15 @@ async function loadData(): Promise<void> {
     items.value = (res.items || []).map((i) => ({ ...i, id: i.tramiteId }))
   } catch (err: any) {
     if (request !== dataRequest) return
-    errorMessage.value = problemMessage(
-      err,
-      'Error al cargar la matriz de seguimiento en vivo.',
-    )
+    if (problemCode(err) === 'academic_periods.not_found') {
+      items.value = []
+      isMissingPeriods.value = true
+    } else {
+      errorMessage.value = problemMessage(
+        err,
+        'Error al cargar la matriz de seguimiento en vivo.',
+      )
+    }
   } finally {
     if (request === dataRequest) isLoading.value = false
   }
@@ -362,7 +372,29 @@ onMounted(async () => {
       </div>
     </header>
 
-    <UiAlert v-if="errorMessage" tone="danger" class="compact-alert">
+    <UiAlert v-if="isMissingPeriods" tone="info" class="compact-alert">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;">
+        <span>
+          Aún no hay periodos académicos registrados.
+          <template v-if="canManagePeriods">
+            Registra y activa el periodo vigente para habilitar la matriz de seguimiento.
+          </template>
+          <template v-else>
+            Solicita a Jefatura de Vinculación o Administración el alta del periodo vigente.
+          </template>
+        </span>
+        <UiButton
+          v-if="canManagePeriods"
+          variant="primary"
+          size="sm"
+          @click="router.push('/catalogs/academic-periods')"
+        >
+          Configurar periodos académicos
+        </UiButton>
+      </div>
+    </UiAlert>
+
+    <UiAlert v-else-if="errorMessage" tone="danger" class="compact-alert">
       {{ errorMessage }}
     </UiAlert>
 

@@ -14,6 +14,12 @@ export const catalogsRoutes: RouteRecordRaw[] = [
     meta: { requiresAuth: true, roles: ['admin', 'department_head', 'social_service_officer', 'internship_coordinator'] },
   },
   {
+    path: 'catalogs/academic-periods',
+    name: 'catalogs-academic-periods',
+    component: () => import('./views/AcademicPeriodsView.vue'),
+    meta: { requiresAuth: true, roles: ['admin', 'department_head', 'social_service_officer', 'internship_coordinator'] },
+  },
+  {
     path: 'catalogs/activity-types',
     name: 'catalogs-activity-types',
     component: () => import('./views/ActivityTypesView.vue'),

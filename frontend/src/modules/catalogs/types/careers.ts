@@ -32,6 +32,24 @@ export interface AcademicPeriod {
   startDate: string
   endDate: string
   isActive: boolean
+  createdAt?: string
+  updatedAt?: string
+}
+
+export interface AcademicPeriodRequest {
+  code: string
+  name: string
+  startDate: string
+  endDate: string
+  schoolYear?: string | null
+}
+
+export interface AcademicPeriodFilterParams {
+  page?: number
+  pageSize?: number
+  search?: string
+  isActive?: boolean | null
+  sort?: string
 }
 
 export interface SchoolYearPeriodItem {

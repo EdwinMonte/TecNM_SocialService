@@ -6,7 +6,9 @@ Bajo `/api/template-management`, Administración administra ambas áreas y cada 
 
 La carga acepta PDF estático limpio de hasta 5 MiB, sin cifrado, formularios, anotaciones, acciones ni adjuntos, con páginas sin rotación, origen cero y recorte igual a la página. El mapa conserva los campos y reglas del catálogo. El editor configura caja, renglones, tipografía y alineación en puntos PDF. La publicación valida campos, fuentes y previsualizaciones sintéticas normal y larga con el motor oficial.
 
-El importador toma el manifiesto desplegado y asigna su línea base a los expedientes existentes. Volver a ejecutarlo conserva versiones ya publicadas y asignaciones previas.
+El importador toma el manifiesto desplegado y asigna su línea base a los expedientes existentes. Volver a ejecutarlo conserva versiones ya publicadas y asignaciones previas. Al activar la identidad documental administrable (`--import-document-branding`) sobre una instalación limpia (sin expedientes asignados, sin borradores ni versiones derivadas sobre la importación inicial del sistema), la versión inicial se actualiza en sitio para quedar como única versión activa (`v1`); cuando existen expedientes o borradores previos se conserva la versión histórica y se publica una nueva versión activa (`v2`).
+
+Cada plantilla numera sus versiones visibles de forma secuencial e independiente (`versionNumber`: `1, 2, 3…` ordenado por creación/ID dentro de su `templateKey`), sin exponer el identificador global de base de datos en la interfaz. Las copias internas de compatibilidad de autoridades que no hayan sido activadas directamente se omiten del historial visible.
 
 Administración gestiona revisiones PNG inmutables en la biblioteca de logotipos. Cada área selecciona una revisión y ajusta su posición dentro de la zona editada de una base limpia. Una versión publicada fija las imágenes. Descargas en blanco, muestras y generación oficial incluyen las capas correspondientes.
 

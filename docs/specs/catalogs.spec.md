@@ -94,6 +94,12 @@ interface AcademicPeriodRequest {
 
 Regla: solo un periodo con `isActive=true`. `activate` desactiva el resto en la misma transacción. `PATCH /status` no existe para periodos.
 
+### Interfaz administrativa (`/catalogs/academic-periods`)
+- Disponible dentro de **Catálogos Oficiales** para todo el personal de Vinculación.
+- Consulta para `social_service_officer` / `internship_coordinator`; alta, edición, activación exclusiva y eliminación (con confirmación y manejo de `409 academic_periods.in_use`) para `admin` / `department_head`.
+- Al crear un periodo, permite opcionalmente activarlo inmediatamente (`POST /api/academic-periods` seguido de `POST /api/academic-periods/{id}/activate`).
+- Las vistas de reportes (`TrackingSheetView`, `StatisticsView`, `DashboardView`) detectan `404 academic_periods.not_found` y muestran un estado vacío informativo con enlace directo a `/catalogs/academic-periods` (para `admin` / `department_head`).
+
 ## 3. Programas de Servicio Social — `/api/social-service-programs`
 
 ```ts

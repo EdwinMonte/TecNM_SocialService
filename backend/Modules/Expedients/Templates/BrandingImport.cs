@@ -9,6 +9,7 @@ namespace TecNM.Api.Modules.Expedients.Templates;
 public sealed class BrandingImport(TecNMDbContext db, IWebHostEnvironment environment, TimeProvider clock)
 {
     private const string ActivationReason = "Activación de identidad documental administrable";
+    private const string FreshActivationReason = "Catálogo inicial con identidad documental administrable";
     private sealed record AssetZone(string Name, int Page, double X, double Y, double Width, double Height, string Png);
     private sealed record Resource(string Sha256, string File, string? AuthorityFile, OfficialPdfService.AuthorityField[] AuthorityFields, AssetZone[] Zones);
 
@@ -21,7 +22,9 @@ public sealed class BrandingImport(TecNMDbContext db, IWebHostEnvironment enviro
         var now = clock.GetUtcNow();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var initialized = await db.Set<DocumentTemplateActivation>().AsNoTracking()
-            .Where(item => item.Action == "publish" && item.ActorId == null && item.Reason == ActivationReason)
+            .Where(item => item.ActorId == null &&
+                ((item.Action == "publish" && item.Reason == ActivationReason) ||
+                 (item.Action == "import" && item.Reason == FreshActivationReason)))
             .Select(item => item.TemplateKey).ToListAsync(ct);
         var logos = await db.Set<DocumentLogo>().AsNoTracking().Select(logo => new { logo.Sha256, logo.Id }).ToListAsync(ct);
         var byHash = logos.GroupBy(logo => logo.Sha256).ToDictionary(group => group.Key, group => group.First().Id);
@@ -34,6 +37,46 @@ public sealed class BrandingImport(TecNMDbContext db, IWebHostEnvironment enviro
             {
                 if (Layout(initial).LogoZones is { Length: > 0 } || Layout(initial).AuthorityFields is { Length: > 0 }) continue;
                 throw new InvalidOperationException($"La plantilla activa {key} no coincide con la fuente calibrada.");
+            }
+
+            // Instalación limpia: si la versión inicial nunca se asignó a expedientes, no tiene borradores/derivadas
+            // y su única activación es la importación inicial del sistema, se actualiza en sitio para quedar como única v1 activa.
+            var templateActivations = await db.Set<DocumentTemplateActivation>()
+                .Where(a => a.TemplateKey == key)
+                .ToListAsync(ct);
+            var hasAssignments = await db.Set<DocumentTemplateAssignment>().AnyAsync(a => a.VersionId == initial.Id, ct);
+            var hasDerivedOrOtherVersions = await versions.AnyAsync(v => v.TemplateKey == key && v.Id != initial.Id, ct);
+            var isFreshInitial = !hasAssignments
+                && !hasDerivedOrOtherVersions
+                && templateActivations.Count == 1
+                && templateActivations[0].Action == "import"
+                && templateActivations[0].ActorId is null
+                && templateActivations[0].VersionId == initial.Id;
+
+            if (isFreshInitial)
+            {
+                VerifyHash(initial);
+                var targetFile = resource.Zones.Length == 0 ? (resource.AuthorityFile ?? resource.File) : resource.File;
+                var bytes = await File.ReadAllBytesAsync(Path.Combine(root, targetFile), ct);
+                TemplatePdfValidation.Inspect(bytes);
+                var hash = Hash(bytes);
+                var layout = Layout(initial) with
+                {
+                    Sha256 = hash,
+                    Version = Layout(initial).Version + "-identidad",
+                    AuthorityFields = resource.AuthorityFields,
+                    LogoZones = resource.Zones.Select(z => new OfficialPdfService.LogoZone(z.Name, z.Page, z.X, z.Y, z.Width, z.Height)).ToArray()
+                };
+                TemplatePdfValidation.ValidateGeometry(bytes,
+                    layout with { Fields = layout.Fields.Concat(resource.AuthorityFields.Select(field => field.Placement)).ToArray() });
+                initial.Pdf = bytes;
+                initial.Sha256 = hash;
+                initial.Layout = JsonSerializer.Serialize(layout, Json);
+                initial.UpdatedAt = now;
+                await AttachZonesAsync(initial.Id, resource.Zones);
+                templateActivations[0].Reason = FreshActivationReason;
+                await db.SaveChangesAsync(ct);
+                continue;
             }
 
             if (resource.AuthorityFile is not null)
@@ -60,9 +103,21 @@ public sealed class BrandingImport(TecNMDbContext db, IWebHostEnvironment enviro
             else
             {
                 next = await AddVersion(initial, resource.File, resource.Zones, null);
-                for (var i = 0; i < resource.Zones.Length; i++)
+                await AttachZonesAsync(next.Id, resource.Zones);
+            }
+            db.Add(new DocumentTemplateActivation
+            {
+                TemplateKey = key, PreviousVersionId = initial.Id, VersionId = next.Id, Action = "publish",
+                Reason = ActivationReason, CreatedAt = now
+            });
+            template.ActiveVersionId = next.Id;
+            await db.SaveChangesAsync(ct);
+
+            async Task AttachZonesAsync(long versionId, AssetZone[] zones)
+            {
+                for (var i = 0; i < zones.Length; i++)
                 {
-                    var zone = resource.Zones[i];
+                    var zone = zones[i];
                     var bytes = await File.ReadAllBytesAsync(Path.Combine(root, zone.Png), ct);
                     var hash = Hash(bytes);
                     if (!byHash.TryGetValue(hash, out var logoId))
@@ -73,16 +128,9 @@ public sealed class BrandingImport(TecNMDbContext db, IWebHostEnvironment enviro
                         logoId = asset.Id;
                         byHash.Add(hash, logoId);
                     }
-                    db.Add(TemplateBranding.Attach(next.Id, new(i, logoId, zone.X, zone.Y, zone.Width, zone.Height)));
+                    db.Add(TemplateBranding.Attach(versionId, new(i, logoId, zone.X, zone.Y, zone.Width, zone.Height)));
                 }
             }
-            db.Add(new DocumentTemplateActivation
-            {
-                TemplateKey = key, PreviousVersionId = initial.Id, VersionId = next.Id, Action = "publish",
-                Reason = ActivationReason, CreatedAt = now
-            });
-            template.ActiveVersionId = next.Id;
-            await db.SaveChangesAsync(ct);
 
             async Task<DocumentTemplateVersion> AddVersion(DocumentTemplateVersion original, string name, AssetZone[] zones, long? compatibleFor)
             {

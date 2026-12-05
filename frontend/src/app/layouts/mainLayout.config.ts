@@ -99,6 +99,7 @@ export function getSidebarNavigationForRoles(roles: string[]): NavigationItem[] 
         { label: 'Empresas y dependencias', to: '/companies', icon: 'companies' },
         ...(isDeptHead ? [{ label: 'Autoridades y logotipos', to: '/catalogs/institutional-identity', icon: 'authority' as const }] : []),
         { label: 'Carreras Oficiales', to: '/catalogs/careers', icon: 'careers' },
+        { label: 'Periodos Académicos', to: '/catalogs/academic-periods', icon: 'periods' },
         { label: 'Tipos de Actividad', to: '/catalogs/activity-types', icon: 'activities' },
         ...(isDeptHead || isSSOfficer || isPPCoord
           ? [{ label: 'Plantillas documentales', to: '/catalogs/document-templates', icon: 'templates' as const }]

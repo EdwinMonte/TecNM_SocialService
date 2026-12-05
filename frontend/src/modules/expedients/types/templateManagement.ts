@@ -24,6 +24,7 @@ export interface TemplateSummary {
   area: 'social_service' | 'internship'
   mode: 'prefill' | 'static'
   activeVersionId: number | null
+  activeVersionNumber?: number | null
   draftId: number | null
   revision: number
 }
@@ -52,6 +53,7 @@ export interface LogoPlacement { slot: number; logoId: number; x: number; y: num
 
 export interface VersionSummary {
   id: number
+  versionNumber?: number
   createdAt: string
   publishedAt: string | null
   sha256: string
@@ -60,6 +62,7 @@ export interface VersionSummary {
 export interface TemplateActivation {
   previousVersionId: number | null
   versionId: number
+  versionNumber?: number | null
   action: 'import' | 'publish' | 'restore'
   actorId: number | null
   reason: string
