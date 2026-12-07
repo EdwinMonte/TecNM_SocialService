@@ -101,6 +101,8 @@ tecnm-sspp/
 │   └── legacy/                    # Referencia histórica de SET_MX (SQL Server) — SOLO CONSULTA
 ├── docs/
 │   ├── architecture/              # Estándares (AUTH.md, BACKEND, FRONTEND)
+│   ├── operations/                # Runbooks de despliegue Debian 13 y Disaster Recovery
+│   ├── service-management/        # Gestión de Servicios de TI (ITSM / SLA / BPMN 2.0 / Cambios)
 │   ├── specs/                     # Contratos canónicos y especificaciones funcionales
 │   ├── plans/                     # Planes de implementación técnica por fases
 │   ├── legacy-db/                 # Documentación del esquema previo (85 tablas)

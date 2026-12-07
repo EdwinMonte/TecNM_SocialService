@@ -1,0 +1,374 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+  id="Definitions_TecNM_Internships"
+  targetNamespace="http://monclova.tecnm.mx/sspp/bpmn/internships"
+  exporter="TecNM-SSPP-ITSM"
+  exporterVersion="1.0">
+
+  <bpmn:collaboration id="Collab_Internships">
+    <bpmn:participant id="Participant_TecNM_PP" name="TecNM Campus Monclova — Gestión de Prácticas Profesionales (SI-SSPP)" processRef="Process_Internships" />
+    <bpmn:participant id="Participant_Company" name="Empresa / Organización Receptora" />
+
+    <bpmn:messageFlow id="Msg_PP_DeliverCP" name="Carta de Presentación (Oficio EJ26/PR...)" sourceRef="Task_PP_DownloadCP" targetRef="Participant_Company" />
+    <bpmn:messageFlow id="Msg_PP_SendCA" name="Oficio de Aceptación membretado (CA)" sourceRef="Participant_Company" targetRef="Task_PP_RegisterAcceptanceCA" />
+    <bpmn:messageFlow id="Msg_PP_SignEvAndCT" name="Firma/sello Anexo XVII (EV) y Oficio de Terminación (CT)" sourceRef="Participant_Company" targetRef="Task_PP_UploadEvAndCT" />
+  </bpmn:collaboration>
+
+  <bpmn:process id="Process_Internships" name="Proceso Institucional de Prácticas Profesionales (Productividad Laboral)" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_PP">
+      <bpmn:lane id="Lane_PP_Student" name="Estudiante (student)">
+        <bpmn:flowNodeRef>Start_PP</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PP_SubmitRequest</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PP_FixImss</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PP_DownloadCP</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PP_PrefillEvalDates</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PP_UploadEvAndCT</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PP_FixObservedDoc</bpmn:flowNodeRef>
+      </bpmn:lane>
+
+      <bpmn:lane id="Lane_PP_System" name="Sistema SI-SSPP (API .NET 10 + PostgreSQL 19 + PDFsharp + SignalR)">
+        <bpmn:flowNodeRef>Svc_PP_CreateRequest</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Svc_PP_IssueCP</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Svc_PP_RenderAnexoXVII</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Svc_PP_IssueReleaseCC</bpmn:flowNodeRef>
+      </bpmn:lane>
+
+      <bpmn:lane id="Lane_PP_Staff" name="Vinculación — Coordinador(a) PP / Jefatura (internship_coordinator / department_head)">
+        <bpmn:flowNodeRef>Task_PP_ReviewOpening</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_PP_ImssValid</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_PP_Cancelled</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PP_RegisterAcceptanceCA</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PP_ReviewEvAndCT</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_PP_DocsOutcome</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PP_RegisterPnc</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PP_SendSchoolAct</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_PP_Released</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+
+    <bpmn:startEvent id="Start_PP" name="Alumno autenticado SSO (≥80% créditos)">
+      <bpmn:outgoing>Flow_PP_01</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:userTask id="Task_PP_SubmitRequest" name="Confirmar datos escolares/turno y confirmar vista previa PDF IMSS">
+      <bpmn:incoming>Flow_PP_01</bpmn:incoming>
+      <bpmn:incoming>Flow_PP_RetryImss</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_02</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:serviceTask id="Svc_PP_CreateRequest" name="Validar IMSS y crear solicitud requested en transacción atómica">
+      <bpmn:incoming>Flow_PP_02</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_03</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:userTask id="Task_PP_ReviewOpening" name="Verificar IMSS VIGENTE y autorizar emisión de Carta de Presentación">
+      <bpmn:incoming>Flow_PP_03</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_04</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gw_PP_ImssValid" name="¿Solicitud e IMSS aprobados?">
+      <bpmn:incoming>Flow_PP_04</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_Approved</bpmn:outgoing>
+      <bpmn:outgoing>Flow_PP_FixImss</bpmn:outgoing>
+      <bpmn:outgoing>Flow_PP_Cancel</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="Task_PP_FixImss" name="Subsanar Constancia IMSS rechazada">
+      <bpmn:incoming>Flow_PP_FixImss</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_RetryImss</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:endEvent id="End_PP_Cancelled" name="Trámite cancelado">
+      <bpmn:incoming>Flow_PP_Cancel</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:serviceTask id="Svc_PP_IssueCP" name="Generar Carta de Presentación (CP) con folio único (document_series)">
+      <bpmn:incoming>Flow_PP_Approved</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_05</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:userTask id="Task_PP_DownloadCP" name="Descargar Carta de Presentación (CP) y entregar a Empresa">
+      <bpmn:incoming>Flow_PP_05</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_06</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_PP_RegisterAcceptanceCA" name="Registrar Empresa/Convenio/Actividad, cargar Oficio CA y activar trámite">
+      <bpmn:incoming>Flow_PP_06</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_07</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_PP_PrefillEvalDates" name="Capturar periodo de evaluación para Anexo XVII">
+      <bpmn:incoming>Flow_PP_07</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_08</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:serviceTask id="Svc_PP_RenderAnexoXVII" name="Generar PDF prellenado Anexo XVII (Productividad Laboral)">
+      <bpmn:incoming>Flow_PP_08</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_09</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:userTask id="Task_PP_UploadEvAndCT" name="Recabar firma/sello empresarial y subir PDFs de Evaluación (EV) y Terminación (CT)">
+      <bpmn:incoming>Flow_PP_09</bpmn:incoming>
+      <bpmn:incoming>Flow_PP_Reupload</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_10</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_PP_ReviewEvAndCT" name="Dictaminar CA, EV (7 criterios explícitos) y CT en Bandeja SGC">
+      <bpmn:incoming>Flow_PP_10</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_11</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gw_PP_DocsOutcome" name="¿CA, EV y CT aprobados?">
+      <bpmn:incoming>Flow_PP_11</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_AllOk</bpmn:outgoing>
+      <bpmn:outgoing>Flow_PP_DocObserved</bpmn:outgoing>
+      <bpmn:outgoing>Flow_PP_DocPnc</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="Task_PP_FixObservedDoc" name="Corregir documento observado y volver a cargar PDF">
+      <bpmn:incoming>Flow_PP_DocObserved</bpmn:incoming>
+      <bpmn:incoming>Flow_PP_AfterPnc</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_Reupload</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_PP_RegisterPnc" name="Levantar Producto No Conforme (PNC ISO 9001) y contención">
+      <bpmn:incoming>Flow_PP_DocPnc</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_AfterPnc</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:serviceTask id="Svc_PP_IssueReleaseCC" name="Emitir Constancia de Liberación (CC, 2 créditos) con folio atómico">
+      <bpmn:incoming>Flow_PP_AllOk</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_12</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:userTask id="Task_PP_SendSchoolAct" name="Registrar envío de acta de liberación a Servicios Escolares">
+      <bpmn:incoming>Flow_PP_12</bpmn:incoming>
+      <bpmn:outgoing>Flow_PP_13</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:endEvent id="End_PP_Released" name="Prácticas Profesionales liberadas (100% expediente + Reporte 911.10)">
+      <bpmn:incoming>Flow_PP_13</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="Flow_PP_01" sourceRef="Start_PP" targetRef="Task_PP_SubmitRequest" />
+    <bpmn:sequenceFlow id="Flow_PP_02" sourceRef="Task_PP_SubmitRequest" targetRef="Svc_PP_CreateRequest" />
+    <bpmn:sequenceFlow id="Flow_PP_03" sourceRef="Svc_PP_CreateRequest" targetRef="Task_PP_ReviewOpening" />
+    <bpmn:sequenceFlow id="Flow_PP_04" sourceRef="Task_PP_ReviewOpening" targetRef="Gw_PP_ImssValid" />
+    <bpmn:sequenceFlow id="Flow_PP_Approved" name="Sí" sourceRef="Gw_PP_ImssValid" targetRef="Svc_PP_IssueCP" />
+    <bpmn:sequenceFlow id="Flow_PP_FixImss" name="IMSS observado" sourceRef="Gw_PP_ImssValid" targetRef="Task_PP_FixImss" />
+    <bpmn:sequenceFlow id="Flow_PP_Cancel" name="No procede" sourceRef="Gw_PP_ImssValid" targetRef="End_PP_Cancelled" />
+    <bpmn:sequenceFlow id="Flow_PP_RetryImss" sourceRef="Task_PP_FixImss" targetRef="Task_PP_SubmitRequest" />
+    <bpmn:sequenceFlow id="Flow_PP_05" sourceRef="Svc_PP_IssueCP" targetRef="Task_PP_DownloadCP" />
+    <bpmn:sequenceFlow id="Flow_PP_06" sourceRef="Task_PP_DownloadCP" targetRef="Task_PP_RegisterAcceptanceCA" />
+    <bpmn:sequenceFlow id="Flow_PP_07" sourceRef="Task_PP_RegisterAcceptanceCA" targetRef="Task_PP_PrefillEvalDates" />
+    <bpmn:sequenceFlow id="Flow_PP_08" sourceRef="Task_PP_PrefillEvalDates" targetRef="Svc_PP_RenderAnexoXVII" />
+    <bpmn:sequenceFlow id="Flow_PP_09" sourceRef="Svc_PP_RenderAnexoXVII" targetRef="Task_PP_UploadEvAndCT" />
+    <bpmn:sequenceFlow id="Flow_PP_10" sourceRef="Task_PP_UploadEvAndCT" targetRef="Task_PP_ReviewEvAndCT" />
+    <bpmn:sequenceFlow id="Flow_PP_11" sourceRef="Task_PP_ReviewEvAndCT" targetRef="Gw_PP_DocsOutcome" />
+    <bpmn:sequenceFlow id="Flow_PP_AllOk" name="Aprobados" sourceRef="Gw_PP_DocsOutcome" targetRef="Svc_PP_IssueReleaseCC" />
+    <bpmn:sequenceFlow id="Flow_PP_DocObserved" name="Rechazado" sourceRef="Gw_PP_DocsOutcome" targetRef="Task_PP_FixObservedDoc" />
+    <bpmn:sequenceFlow id="Flow_PP_DocPnc" name="Desvío PNC" sourceRef="Gw_PP_DocsOutcome" targetRef="Task_PP_RegisterPnc" />
+    <bpmn:sequenceFlow id="Flow_PP_AfterPnc" sourceRef="Task_PP_RegisterPnc" targetRef="Task_PP_FixObservedDoc" />
+    <bpmn:sequenceFlow id="Flow_PP_Reupload" sourceRef="Task_PP_FixObservedDoc" targetRef="Task_PP_UploadEvAndCT" />
+    <bpmn:sequenceFlow id="Flow_PP_12" sourceRef="Svc_PP_IssueReleaseCC" targetRef="Task_PP_SendSchoolAct" />
+    <bpmn:sequenceFlow id="Flow_PP_13" sourceRef="Task_PP_SendSchoolAct" targetRef="End_PP_Released" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_PP">
+    <bpmndi:BPMNPlane id="BPMNPlane_PP" bpmnElement="Collab_Internships">
+      <bpmndi:BPMNShape id="Shape_Participant_Company" bpmnElement="Participant_Company" isHorizontal="true">
+        <dc:Bounds x="120" y="40" width="1660" height="90" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_Participant_TecNM_PP" bpmnElement="Participant_TecNM_PP" isHorizontal="true">
+        <dc:Bounds x="120" y="170" width="1660" height="570" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_Lane_PP_Student" bpmnElement="Lane_PP_Student" isHorizontal="true">
+        <dc:Bounds x="150" y="170" width="1630" height="190" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_PP_System" bpmnElement="Lane_PP_System" isHorizontal="true">
+        <dc:Bounds x="150" y="360" width="1630" height="170" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_PP_Staff" bpmnElement="Lane_PP_Staff" isHorizontal="true">
+        <dc:Bounds x="150" y="530" width="1630" height="210" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_Start_PP" bpmnElement="Start_PP">
+        <dc:Bounds x="192" y="247" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PP_SubmitRequest" bpmnElement="Task_PP_SubmitRequest">
+        <dc:Bounds x="265" y="225" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Svc_PP_CreateRequest" bpmnElement="Svc_PP_CreateRequest">
+        <dc:Bounds x="265" y="405" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PP_ReviewOpening" bpmnElement="Task_PP_ReviewOpening">
+        <dc:Bounds x="265" y="585" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gw_PP_ImssValid" bpmnElement="Gw_PP_ImssValid" isMarkerVisible="true">
+        <dc:Bounds x="455" y="600" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PP_FixImss" bpmnElement="Task_PP_FixImss">
+        <dc:Bounds x="450" y="225" width="140" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_PP_Cancelled" bpmnElement="End_PP_Cancelled">
+        <dc:Bounds x="552" y="607" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Svc_PP_IssueCP" bpmnElement="Svc_PP_IssueCP">
+        <dc:Bounds x="620" y="405" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PP_DownloadCP" bpmnElement="Task_PP_DownloadCP">
+        <dc:Bounds x="620" y="225" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PP_RegisterAcceptanceCA" bpmnElement="Task_PP_RegisterAcceptanceCA">
+        <dc:Bounds x="805" y="585" width="155" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PP_PrefillEvalDates" bpmnElement="Task_PP_PrefillEvalDates">
+        <dc:Bounds x="815" y="225" width="145" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Svc_PP_RenderAnexoXVII" bpmnElement="Svc_PP_RenderAnexoXVII">
+        <dc:Bounds x="990" y="405" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PP_UploadEvAndCT" bpmnElement="Task_PP_UploadEvAndCT">
+        <dc:Bounds x="990" y="225" width="155" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PP_ReviewEvAndCT" bpmnElement="Task_PP_ReviewEvAndCT">
+        <dc:Bounds x="990" y="585" width="155" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gw_PP_DocsOutcome" bpmnElement="Gw_PP_DocsOutcome" isMarkerVisible="true">
+        <dc:Bounds x="1185" y="600" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PP_FixObservedDoc" bpmnElement="Task_PP_FixObservedDoc">
+        <dc:Bounds x="1190" y="225" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PP_RegisterPnc" bpmnElement="Task_PP_RegisterPnc">
+        <dc:Bounds x="1265" y="585" width="145" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Svc_PP_IssueReleaseCC" bpmnElement="Svc_PP_IssueReleaseCC">
+        <dc:Bounds x="1445" y="405" width="155" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PP_SendSchoolAct" bpmnElement="Task_PP_SendSchoolAct">
+        <dc:Bounds x="1445" y="585" width="155" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_PP_Released" bpmnElement="End_PP_Released">
+        <dc:Bounds x="1652" y="607" width="36" height="36" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_01" bpmnElement="Flow_PP_01">
+        <di:waypoint x="228" y="265" />
+        <di:waypoint x="265" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_02" bpmnElement="Flow_PP_02">
+        <di:waypoint x="340" y="305" />
+        <di:waypoint x="340" y="405" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_03" bpmnElement="Flow_PP_03">
+        <di:waypoint x="340" y="485" />
+        <di:waypoint x="340" y="585" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_04" bpmnElement="Flow_PP_04">
+        <di:waypoint x="415" y="625" />
+        <di:waypoint x="455" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_Approved" bpmnElement="Flow_PP_Approved">
+        <di:waypoint x="480" y="600" />
+        <di:waypoint x="480" y="445" />
+        <di:waypoint x="620" y="445" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_FixImss" bpmnElement="Flow_PP_FixImss">
+        <di:waypoint x="480" y="600" />
+        <di:waypoint x="480" y="305" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_Cancel" bpmnElement="Flow_PP_Cancel">
+        <di:waypoint x="505" y="625" />
+        <di:waypoint x="552" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_RetryImss" bpmnElement="Flow_PP_RetryImss">
+        <di:waypoint x="450" y="265" />
+        <di:waypoint x="415" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_05" bpmnElement="Flow_PP_05">
+        <di:waypoint x="695" y="405" />
+        <di:waypoint x="695" y="305" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_06" bpmnElement="Flow_PP_06">
+        <di:waypoint x="770" y="265" />
+        <di:waypoint x="790" y="265" />
+        <di:waypoint x="790" y="625" />
+        <di:waypoint x="805" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_07" bpmnElement="Flow_PP_07">
+        <di:waypoint x="882" y="585" />
+        <di:waypoint x="882" y="305" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_08" bpmnElement="Flow_PP_08">
+        <di:waypoint x="960" y="265" />
+        <di:waypoint x="975" y="265" />
+        <di:waypoint x="975" y="445" />
+        <di:waypoint x="990" y="445" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_09" bpmnElement="Flow_PP_09">
+        <di:waypoint x="1065" y="405" />
+        <di:waypoint x="1065" y="305" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_10" bpmnElement="Flow_PP_10">
+        <di:waypoint x="1067" y="305" />
+        <di:waypoint x="1067" y="585" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_11" bpmnElement="Flow_PP_11">
+        <di:waypoint x="1145" y="625" />
+        <di:waypoint x="1185" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_AllOk" bpmnElement="Flow_PP_AllOk">
+        <di:waypoint x="1210" y="650" />
+        <di:waypoint x="1210" y="700" />
+        <di:waypoint x="1425" y="700" />
+        <di:waypoint x="1425" y="445" />
+        <di:waypoint x="1445" y="445" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_DocObserved" bpmnElement="Flow_PP_DocObserved">
+        <di:waypoint x="1210" y="600" />
+        <di:waypoint x="1210" y="305" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_DocPnc" bpmnElement="Flow_PP_DocPnc">
+        <di:waypoint x="1235" y="625" />
+        <di:waypoint x="1265" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_AfterPnc" bpmnElement="Flow_PP_AfterPnc">
+        <di:waypoint x="1337" y="585" />
+        <di:waypoint x="1337" y="305" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_Reupload" bpmnElement="Flow_PP_Reupload">
+        <di:waypoint x="1190" y="265" />
+        <di:waypoint x="1145" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_12" bpmnElement="Flow_PP_12">
+        <di:waypoint x="1522" y="485" />
+        <di:waypoint x="1522" y="585" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_PP_13" bpmnElement="Flow_PP_13">
+        <di:waypoint x="1600" y="625" />
+        <di:waypoint x="1652" y="625" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_Msg_PP_DeliverCP" bpmnElement="Msg_PP_DeliverCP">
+        <di:waypoint x="695" y="225" />
+        <di:waypoint x="695" y="130" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Msg_PP_SendCA" bpmnElement="Msg_PP_SendCA">
+        <di:waypoint x="882" y="130" />
+        <di:waypoint x="882" y="585" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Msg_PP_SignEvAndCT" bpmnElement="Msg_PP_SignEvAndCT">
+        <di:waypoint x="1067" y="130" />
+        <di:waypoint x="1067" y="225" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

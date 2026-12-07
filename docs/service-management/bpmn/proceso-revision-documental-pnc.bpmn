@@ -1,0 +1,243 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+  id="Definitions_TecNM_Review_PNC"
+  targetNamespace="http://monclova.tecnm.mx/sspp/bpmn/document-review-pnc"
+  exporter="TecNM-SSPP-ITSM"
+  exporterVersion="1.0">
+
+  <bpmn:collaboration id="Collab_ReviewPnc">
+    <bpmn:participant id="Participant_ReviewPnc" name="TecNM Campus Monclova — Revisión Documental SGC y Control PNC (ISO 9001:2015)" processRef="Process_ReviewPnc" />
+  </bpmn:collaboration>
+
+  <bpmn:process id="Process_ReviewPnc" name="Subproceso Transversal de Validación Documental y Gestión PNC" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_Review">
+      <bpmn:lane id="Lane_Rev_User" name="Estudiante / Emisor (student / staff)">
+        <bpmn:flowNodeRef>Start_Upload</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_PreviewAndConfirmPdf</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_CorrectAndReplacePdf</bpmn:flowNodeRef>
+      </bpmn:lane>
+
+      <bpmn:lane id="Lane_Rev_System" name="Sistema SI-SSPP (Validación PDF + SHA-256 + SignalR + AuditLogs)">
+        <bpmn:flowNodeRef>Svc_ValidatePdfIntegrity</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_PdfTechValid</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_TechRejected</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Svc_StoreAndNotifyQueue</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Svc_PersistVerdictAndSync</bpmn:flowNodeRef>
+      </bpmn:lane>
+
+      <bpmn:lane id="Lane_Rev_Staff" name="Revisor Vinculación / Calidad SGC (officer / coordinator / department_head)">
+        <bpmn:flowNodeRef>Task_InspectInUnifiedTray</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_SgcVerdict</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_OpenPncRecord</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_ExecuteCorrectiveAndClosePnc</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_DocApproved</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+
+    <bpmn:startEvent id="Start_Upload" name="Documento firmado/sellado listo para carga">
+      <bpmn:outgoing>Flow_R_01</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:userTask id="Task_PreviewAndConfirmPdf" name="Previsualizar PDF local en modal y confirmar envío">
+      <bpmn:incoming>Flow_R_01</bpmn:incoming>
+      <bpmn:incoming>Flow_R_RetryUpload</bpmn:incoming>
+      <bpmn:outgoing>Flow_R_02</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:serviceTask id="Svc_ValidatePdfIntegrity" name="Validar formato PDF no cifrado, páginas > 0, ≤ 5 MiB y calcular SHA-256">
+      <bpmn:incoming>Flow_R_02</bpmn:incoming>
+      <bpmn:outgoing>Flow_R_03</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:exclusiveGateway id="Gw_PdfTechValid" name="¿Archivo PDF válido?">
+      <bpmn:incoming>Flow_R_03</bpmn:incoming>
+      <bpmn:outgoing>Flow_R_TechOk</bpmn:outgoing>
+      <bpmn:outgoing>Flow_R_TechFail</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:endEvent id="End_TechRejected" name="Carga rechazada HTTP 400/422 (sin persistir)">
+      <bpmn:incoming>Flow_R_TechFail</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:serviceTask id="Svc_StoreAndNotifyQueue" name="Guardar en storage_data (pending), conservar versión previa y emitir evento SignalR">
+      <bpmn:incoming>Flow_R_TechOk</bpmn:incoming>
+      <bpmn:outgoing>Flow_R_04</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:userTask id="Task_InspectInUnifiedTray" name="Abrir visor PDF autenticado con presencia en vivo y evaluar conformidad SGC">
+      <bpmn:incoming>Flow_R_04</bpmn:incoming>
+      <bpmn:outgoing>Flow_R_05</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gw_SgcVerdict" name="Dictamen SGC">
+      <bpmn:incoming>Flow_R_05</bpmn:incoming>
+      <bpmn:outgoing>Flow_R_Approved</bpmn:outgoing>
+      <bpmn:outgoing>Flow_R_Rejected</bpmn:outgoing>
+      <bpmn:outgoing>Flow_R_NonConformance</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="Task_CorrectAndReplacePdf" name="Consultar motivo obligatorio (1-1000 car.) y preparar archivo corregido">
+      <bpmn:incoming>Flow_R_Rejected</bpmn:incoming>
+      <bpmn:incoming>Flow_R_AfterPncClosed</bpmn:incoming>
+      <bpmn:outgoing>Flow_R_RetryUpload</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_OpenPncRecord" name="Registrar Producto No Conforme (severidad, causa y acción inmediata)">
+      <bpmn:incoming>Flow_R_NonConformance</bpmn:incoming>
+      <bpmn:outgoing>Flow_R_06</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_ExecuteCorrectiveAndClosePnc" name="Verificar acción correctiva y cerrar PNC en /quality/pnc">
+      <bpmn:incoming>Flow_R_06</bpmn:incoming>
+      <bpmn:outgoing>Flow_R_AfterPncClosed</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:serviceTask id="Svc_PersistVerdictAndSync" name="Persistir dictamen approved, registrar audit_logs y actualizar Matriz/911 en vivo">
+      <bpmn:incoming>Flow_R_Approved</bpmn:incoming>
+      <bpmn:outgoing>Flow_R_07</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:endEvent id="End_DocApproved" name="Hito documental acreditado SGC">
+      <bpmn:incoming>Flow_R_07</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="Flow_R_01" sourceRef="Start_Upload" targetRef="Task_PreviewAndConfirmPdf" />
+    <bpmn:sequenceFlow id="Flow_R_02" sourceRef="Task_PreviewAndConfirmPdf" targetRef="Svc_ValidatePdfIntegrity" />
+    <bpmn:sequenceFlow id="Flow_R_03" sourceRef="Svc_ValidatePdfIntegrity" targetRef="Gw_PdfTechValid" />
+    <bpmn:sequenceFlow id="Flow_R_TechOk" name="Sí" sourceRef="Gw_PdfTechValid" targetRef="Svc_StoreAndNotifyQueue" />
+    <bpmn:sequenceFlow id="Flow_R_TechFail" name="No" sourceRef="Gw_PdfTechValid" targetRef="End_TechRejected" />
+    <bpmn:sequenceFlow id="Flow_R_04" sourceRef="Svc_StoreAndNotifyQueue" targetRef="Task_InspectInUnifiedTray" />
+    <bpmn:sequenceFlow id="Flow_R_05" sourceRef="Task_InspectInUnifiedTray" targetRef="Gw_SgcVerdict" />
+    <bpmn:sequenceFlow id="Flow_R_Approved" name="Aprobado" sourceRef="Gw_SgcVerdict" targetRef="Svc_PersistVerdictAndSync" />
+    <bpmn:sequenceFlow id="Flow_R_Rejected" name="Observado" sourceRef="Gw_SgcVerdict" targetRef="Task_CorrectAndReplacePdf" />
+    <bpmn:sequenceFlow id="Flow_R_NonConformance" name="Salida No Conforme" sourceRef="Gw_SgcVerdict" targetRef="Task_OpenPncRecord" />
+    <bpmn:sequenceFlow id="Flow_R_06" sourceRef="Task_OpenPncRecord" targetRef="Task_ExecuteCorrectiveAndClosePnc" />
+    <bpmn:sequenceFlow id="Flow_R_AfterPncClosed" sourceRef="Task_ExecuteCorrectiveAndClosePnc" targetRef="Task_CorrectAndReplacePdf" />
+    <bpmn:sequenceFlow id="Flow_R_RetryUpload" sourceRef="Task_CorrectAndReplacePdf" targetRef="Task_PreviewAndConfirmPdf" />
+    <bpmn:sequenceFlow id="Flow_R_07" sourceRef="Svc_PersistVerdictAndSync" targetRef="End_DocApproved" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_ReviewPnc">
+    <bpmndi:BPMNPlane id="BPMNPlane_ReviewPnc" bpmnElement="Collab_ReviewPnc">
+      <bpmndi:BPMNShape id="Shape_Participant_ReviewPnc" bpmnElement="Participant_ReviewPnc" isHorizontal="true">
+        <dc:Bounds x="120" y="60" width="1420" height="560" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_Rev_User" bpmnElement="Lane_Rev_User" isHorizontal="true">
+        <dc:Bounds x="150" y="60" width="1390" height="175" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_Rev_System" bpmnElement="Lane_Rev_System" isHorizontal="true">
+        <dc:Bounds x="150" y="235" width="1390" height="175" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_Rev_Staff" bpmnElement="Lane_Rev_Staff" isHorizontal="true">
+        <dc:Bounds x="150" y="410" width="1390" height="210" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_Start_Upload" bpmnElement="Start_Upload">
+        <dc:Bounds x="192" y="130" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_PreviewAndConfirmPdf" bpmnElement="Task_PreviewAndConfirmPdf">
+        <dc:Bounds x="270" y="108" width="160" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Svc_ValidatePdfIntegrity" bpmnElement="Svc_ValidatePdfIntegrity">
+        <dc:Bounds x="270" y="282" width="160" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gw_PdfTechValid" bpmnElement="Gw_PdfTechValid" isMarkerVisible="true">
+        <dc:Bounds x="475" y="297" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_TechRejected" bpmnElement="End_TechRejected">
+        <dc:Bounds x="572" y="304" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Svc_StoreAndNotifyQueue" bpmnElement="Svc_StoreAndNotifyQueue">
+        <dc:Bounds x="650" y="282" width="170" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_InspectInUnifiedTray" bpmnElement="Task_InspectInUnifiedTray">
+        <dc:Bounds x="650" y="475" width="170" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gw_SgcVerdict" bpmnElement="Gw_SgcVerdict" isMarkerVisible="true">
+        <dc:Bounds x="875" y="490" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_CorrectAndReplacePdf" bpmnElement="Task_CorrectAndReplacePdf">
+        <dc:Bounds x="880" y="108" width="175" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_OpenPncRecord" bpmnElement="Task_OpenPncRecord">
+        <dc:Bounds x="970" y="475" width="165" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_ExecuteCorrectiveAndClosePnc" bpmnElement="Task_ExecuteCorrectiveAndClosePnc">
+        <dc:Bounds x="1170" y="475" width="165" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Svc_PersistVerdictAndSync" bpmnElement="Svc_PersistVerdictAndSync">
+        <dc:Bounds x="1220" y="282" width="175" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_DocApproved" bpmnElement="End_DocApproved">
+        <dc:Bounds x="1452" y="497" width="36" height="36" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="Edge_Flow_R_01" bpmnElement="Flow_R_01">
+        <di:waypoint x="228" y="148" />
+        <di:waypoint x="270" y="148" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_02" bpmnElement="Flow_R_02">
+        <di:waypoint x="350" y="188" />
+        <di:waypoint x="350" y="282" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_03" bpmnElement="Flow_R_03">
+        <di:waypoint x="430" y="322" />
+        <di:waypoint x="475" y="322" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_TechFail" bpmnElement="Flow_R_TechFail">
+        <di:waypoint x="525" y="322" />
+        <di:waypoint x="572" y="322" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_TechOk" bpmnElement="Flow_R_TechOk">
+        <di:waypoint x="500" y="297" />
+        <di:waypoint x="500" y="260" />
+        <di:waypoint x="735" y="260" />
+        <di:waypoint x="735" y="282" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_04" bpmnElement="Flow_R_04">
+        <di:waypoint x="735" y="362" />
+        <di:waypoint x="735" y="475" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_05" bpmnElement="Flow_R_05">
+        <di:waypoint x="820" y="515" />
+        <di:waypoint x="875" y="515" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_Approved" bpmnElement="Flow_R_Approved">
+        <di:waypoint x="900" y="490" />
+        <di:waypoint x="900" y="322" />
+        <di:waypoint x="1220" y="322" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_Rejected" bpmnElement="Flow_R_Rejected">
+        <di:waypoint x="900" y="490" />
+        <di:waypoint x="900" y="188" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_NonConformance" bpmnElement="Flow_R_NonConformance">
+        <di:waypoint x="925" y="515" />
+        <di:waypoint x="970" y="515" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_06" bpmnElement="Flow_R_06">
+        <di:waypoint x="1135" y="515" />
+        <di:waypoint x="1170" y="515" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_AfterPncClosed" bpmnElement="Flow_R_AfterPncClosed">
+        <di:waypoint x="1252" y="475" />
+        <di:waypoint x="1252" y="148" />
+        <di:waypoint x="1055" y="148" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_RetryUpload" bpmnElement="Flow_R_RetryUpload">
+        <di:waypoint x="880" y="148" />
+        <di:waypoint x="430" y="148" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_R_07" bpmnElement="Flow_R_07">
+        <di:waypoint x="1395" y="322" />
+        <di:waypoint x="1470" y="322" />
+        <di:waypoint x="1470" y="497" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>

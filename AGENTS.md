@@ -20,7 +20,7 @@ Punto de entrada maestro para Agentes de Inteligencia Artificial en el proyecto 
 | :--- | :--- | :--- |
 | **Backend** | [`backend/AGENTS.md`](./backend/AGENTS.md) | Reglas .NET 10, vertical slices, convenciones C#, DbContext y comandos de API. |
 | **Frontend** | [`frontend/AGENTS.md`](./frontend/AGENTS.md) | Reglas Vue 3 + TypeScript, diseño visual, composición de UI, router y API Axios. |
-| **Documentación** | [`docs/`](./docs/) | Arquitecturas ([AUTH](./docs/architecture/AUTH.md), [Backend](./docs/architecture/BACKEND_ARCHITECTURE.md), [Frontend](./docs/architecture/FRONTEND_ARCHITECTURE.md)), [specs canónicos](./docs/specs/), [planes](./docs/plans/) y [análisis legacy](./docs/legacy-db/). |
+| **Documentación** | [`docs/`](./docs/) | Arquitecturas ([AUTH](./docs/architecture/AUTH.md), [Backend](./docs/architecture/BACKEND_ARCHITECTURE.md), [Frontend](./docs/architecture/FRONTEND_ARCHITECTURE.md)), [specs canónicos](./docs/specs/), [Gestión de Servicios de TI (ITSM)](./docs/service-management/README.md), [planes](./docs/plans/) y [análisis legacy](./docs/legacy-db/). |
 | **Base de Datos** | [`database/README.md`](./database/README.md) | [Borrador de diseño](./database/design/README.md), [seed demo](./database/seed/01_dev_users.sql) y [legacy histórico](./database/legacy/). |
 
 ---

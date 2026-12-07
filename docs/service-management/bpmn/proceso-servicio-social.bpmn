@@ -1,0 +1,381 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<bpmn:definitions
+  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL"
+  xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+  xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+  xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
+  id="Definitions_TecNM_SocialService"
+  targetNamespace="http://monclova.tecnm.mx/sspp/bpmn/social-service"
+  exporter="TecNM-SSPP-ITSM"
+  exporterVersion="1.0">
+
+  <bpmn:collaboration id="Collab_SocialService">
+    <bpmn:participant id="Participant_TecNM_SS" name="TecNM Campus Monclova — Gestión de Servicio Social (SI-SSPP)" processRef="Process_SocialService" />
+    <bpmn:participant id="Participant_Dependency" name="Dependencia / Unidad Receptora (Pública, Educativa o Social)" />
+
+    <bpmn:messageFlow id="Msg_DeliverCP" name="Carta de Presentación (CP)" sourceRef="Task_UploadInitialDocs" targetRef="Participant_Dependency" />
+    <bpmn:messageFlow id="Msg_ReceiveCA" name="Carta de Aceptación (CA) firmada y sellada" sourceRef="Participant_Dependency" targetRef="Task_UploadInitialDocs" />
+    <bpmn:messageFlow id="Msg_SignReports" name="Firmas y sellos en R1-R3, Evaluaciones y CT" sourceRef="Participant_Dependency" targetRef="Task_SubmitBimonthlyAndCT" />
+  </bpmn:collaboration>
+
+  <bpmn:process id="Process_SocialService" name="Proceso Institucional de Servicio Social (Flujo v2)" isExecutable="false">
+    <bpmn:laneSet id="LaneSet_SS">
+      <bpmn:lane id="Lane_SS_Student" name="Estudiante (student)">
+        <bpmn:flowNodeRef>Start_SS</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_SubmitApplicationImss</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_FixImssOrApplication</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_UploadInitialDocs</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_SubmitBimonthlyAndCT</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_ReuploadObservedDoc</bpmn:flowNodeRef>
+      </bpmn:lane>
+
+      <bpmn:lane id="Lane_SS_System" name="Sistema SI-SSPP (API .NET 10 + PostgreSQL 19 + PDFsharp + SignalR)">
+        <bpmn:flowNodeRef>Svc_RegisterOpeningTx</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Svc_ApproveOpening</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Svc_PrefillOfficialPdfs</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Svc_ReleaseAndGenerateAct</bpmn:flowNodeRef>
+      </bpmn:lane>
+
+      <bpmn:lane id="Lane_SS_Staff" name="Vinculación — Encargado(a) SS / Jefatura (social_service_officer / department_head)">
+        <bpmn:flowNodeRef>Task_ReviewImssAndSol</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_ImssAndSolValid</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_CancelOrRetry</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_SS_Cancelled</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_ReviewExpedientDocs</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_DocOutcome</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_RegisterPnc</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Gw_AllTenBlocksApproved</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>Task_SendActSchoolServices</bpmn:flowNodeRef>
+        <bpmn:flowNodeRef>End_SS_Released</bpmn:flowNodeRef>
+      </bpmn:lane>
+    </bpmn:laneSet>
+
+    <bpmn:startEvent id="Start_SS" name="Alumno autenticado SSO (≥70% créditos)">
+      <bpmn:outgoing>Flow_01</bpmn:outgoing>
+    </bpmn:startEvent>
+
+    <bpmn:userTask id="Task_SubmitApplicationImss" name="Capturar Solicitud (Anexo XVIII) y confirmar vista previa PDF IMSS">
+      <bpmn:incoming>Flow_01</bpmn:incoming>
+      <bpmn:incoming>Flow_RetryOpening</bpmn:incoming>
+      <bpmn:outgoing>Flow_02</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:serviceTask id="Svc_RegisterOpeningTx" name="Persistir trámite requested + IMSS (SHA-256), auditar y notificar SignalR">
+      <bpmn:incoming>Flow_02</bpmn:incoming>
+      <bpmn:outgoing>Flow_03</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:userTask id="Task_ReviewImssAndSol" name="Verificar visualmente IMSS VIGENTE y dictaminar Solicitud (SOL)">
+      <bpmn:incoming>Flow_03</bpmn:incoming>
+      <bpmn:outgoing>Flow_04</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gw_ImssAndSolValid" name="¿IMSS vigente y SOL válida?">
+      <bpmn:incoming>Flow_04</bpmn:incoming>
+      <bpmn:outgoing>Flow_OpenApproved</bpmn:outgoing>
+      <bpmn:outgoing>Flow_OpenRejected</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:exclusiveGateway id="Gw_CancelOrRetry" name="¿Subsanable?">
+      <bpmn:incoming>Flow_OpenRejected</bpmn:incoming>
+      <bpmn:outgoing>Flow_ToFixImss</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ToCancelled</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="Task_FixImssOrApplication" name="Consultar motivo de rechazo y cargar nueva Constancia IMSS">
+      <bpmn:incoming>Flow_ToFixImss</bpmn:incoming>
+      <bpmn:outgoing>Flow_RetryOpening</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:endEvent id="End_SS_Cancelled" name="Solicitud cancelada / no elegible">
+      <bpmn:incoming>Flow_ToCancelled</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:serviceTask id="Svc_ApproveOpening" name="Aprobar apertura del trámite y habilitar checklist documental v2">
+      <bpmn:incoming>Flow_OpenApproved</bpmn:incoming>
+      <bpmn:outgoing>Flow_05</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:userTask id="Task_UploadInitialDocs" name="Gestionar CP, recabar CA de dependencia y subir Carta Compromiso (CC)">
+      <bpmn:incoming>Flow_05</bpmn:incoming>
+      <bpmn:outgoing>Flow_06</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:serviceTask id="Svc_PrefillOfficialPdfs" name="Prellenar PDFs oficiales (Anexos XX, XXII, XXIII-XXV y XIX a 480 h)">
+      <bpmn:incoming>Flow_06</bpmn:incoming>
+      <bpmn:incoming>Flow_NextMilestone</bpmn:incoming>
+      <bpmn:outgoing>Flow_07</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:userTask id="Task_SubmitBimonthlyAndCT" name="Imprimir formatos prellenados, recabar firma/sello y subir PDFs (R1-R3, EVs, CT)">
+      <bpmn:incoming>Flow_07</bpmn:incoming>
+      <bpmn:incoming>Flow_AfterReupload</bpmn:incoming>
+      <bpmn:outgoing>Flow_08</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_ReviewExpedientDocs" name="Revisar PDF en Bandeja Unificada SGC y registrar dictamen">
+      <bpmn:incoming>Flow_08</bpmn:incoming>
+      <bpmn:outgoing>Flow_09</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gw_DocOutcome" name="Resultado del dictamen">
+      <bpmn:incoming>Flow_09</bpmn:incoming>
+      <bpmn:outgoing>Flow_DocApproved</bpmn:outgoing>
+      <bpmn:outgoing>Flow_DocObserved</bpmn:outgoing>
+      <bpmn:outgoing>Flow_DocPnc</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:userTask id="Task_ReuploadObservedDoc" name="Atender observaciones del revisor y sustituir archivo PDF">
+      <bpmn:incoming>Flow_DocObserved</bpmn:incoming>
+      <bpmn:incoming>Flow_AfterPncContainment</bpmn:incoming>
+      <bpmn:outgoing>Flow_AfterReupload</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:userTask id="Task_RegisterPnc" name="Registrar Producto No Conforme (PNC ISO 9001) y acción correctiva">
+      <bpmn:incoming>Flow_DocPnc</bpmn:incoming>
+      <bpmn:outgoing>Flow_AfterPncContainment</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:exclusiveGateway id="Gw_AllTenBlocksApproved" name="¿Expediente 100% aprobado (SOL, CP, CA, CC, R1-R3, 7 EVs, CT)?">
+      <bpmn:incoming>Flow_DocApproved</bpmn:incoming>
+      <bpmn:outgoing>Flow_NextMilestone</bpmn:outgoing>
+      <bpmn:outgoing>Flow_ReadyToRelease</bpmn:outgoing>
+    </bpmn:exclusiveGateway>
+
+    <bpmn:serviceTask id="Svc_ReleaseAndGenerateAct" name="Liberar Servicio Social (folio atómico) y generar Acta Individual con autoridades">
+      <bpmn:incoming>Flow_ReadyToRelease</bpmn:incoming>
+      <bpmn:outgoing>Flow_10</bpmn:outgoing>
+    </bpmn:serviceTask>
+
+    <bpmn:userTask id="Task_SendActSchoolServices" name="Descargar Acta Individual oficial y registrar envío a Servicios Escolares">
+      <bpmn:incoming>Flow_10</bpmn:incoming>
+      <bpmn:outgoing>Flow_11</bpmn:outgoing>
+    </bpmn:userTask>
+
+    <bpmn:endEvent id="End_SS_Released" name="Servicio Social liberado (480 h acreditadas y reflejado en 911.10)">
+      <bpmn:incoming>Flow_11</bpmn:incoming>
+    </bpmn:endEvent>
+
+    <bpmn:sequenceFlow id="Flow_01" sourceRef="Start_SS" targetRef="Task_SubmitApplicationImss" />
+    <bpmn:sequenceFlow id="Flow_02" sourceRef="Task_SubmitApplicationImss" targetRef="Svc_RegisterOpeningTx" />
+    <bpmn:sequenceFlow id="Flow_03" sourceRef="Svc_RegisterOpeningTx" targetRef="Task_ReviewImssAndSol" />
+    <bpmn:sequenceFlow id="Flow_04" sourceRef="Task_ReviewImssAndSol" targetRef="Gw_ImssAndSolValid" />
+    <bpmn:sequenceFlow id="Flow_OpenApproved" name="Sí" sourceRef="Gw_ImssAndSolValid" targetRef="Svc_ApproveOpening" />
+    <bpmn:sequenceFlow id="Flow_OpenRejected" name="No (Observado)" sourceRef="Gw_ImssAndSolValid" targetRef="Gw_CancelOrRetry" />
+    <bpmn:sequenceFlow id="Flow_ToFixImss" name="Sí" sourceRef="Gw_CancelOrRetry" targetRef="Task_FixImssOrApplication" />
+    <bpmn:sequenceFlow id="Flow_ToCancelled" name="No" sourceRef="Gw_CancelOrRetry" targetRef="End_SS_Cancelled" />
+    <bpmn:sequenceFlow id="Flow_RetryOpening" sourceRef="Task_FixImssOrApplication" targetRef="Task_SubmitApplicationImss" />
+    <bpmn:sequenceFlow id="Flow_05" sourceRef="Svc_ApproveOpening" targetRef="Task_UploadInitialDocs" />
+    <bpmn:sequenceFlow id="Flow_06" sourceRef="Task_UploadInitialDocs" targetRef="Svc_PrefillOfficialPdfs" />
+    <bpmn:sequenceFlow id="Flow_07" sourceRef="Svc_PrefillOfficialPdfs" targetRef="Task_SubmitBimonthlyAndCT" />
+    <bpmn:sequenceFlow id="Flow_08" sourceRef="Task_SubmitBimonthlyAndCT" targetRef="Task_ReviewExpedientDocs" />
+    <bpmn:sequenceFlow id="Flow_09" sourceRef="Task_ReviewExpedientDocs" targetRef="Gw_DocOutcome" />
+    <bpmn:sequenceFlow id="Flow_DocApproved" name="Aprobado SGC" sourceRef="Gw_DocOutcome" targetRef="Gw_AllTenBlocksApproved" />
+    <bpmn:sequenceFlow id="Flow_DocObserved" name="Rechazado con motivo" sourceRef="Gw_DocOutcome" targetRef="Task_ReuploadObservedDoc" />
+    <bpmn:sequenceFlow id="Flow_DocPnc" name="Desvío normativo" sourceRef="Gw_DocOutcome" targetRef="Task_RegisterPnc" />
+    <bpmn:sequenceFlow id="Flow_AfterPncContainment" sourceRef="Task_RegisterPnc" targetRef="Task_ReuploadObservedDoc" />
+    <bpmn:sequenceFlow id="Flow_AfterReupload" sourceRef="Task_ReuploadObservedDoc" targetRef="Task_SubmitBimonthlyAndCT" />
+    <bpmn:sequenceFlow id="Flow_NextMilestone" name="Faltan hitos" sourceRef="Gw_AllTenBlocksApproved" targetRef="Svc_PrefillOfficialPdfs" />
+    <bpmn:sequenceFlow id="Flow_ReadyToRelease" name="100% completo" sourceRef="Gw_AllTenBlocksApproved" targetRef="Svc_ReleaseAndGenerateAct" />
+    <bpmn:sequenceFlow id="Flow_10" sourceRef="Svc_ReleaseAndGenerateAct" targetRef="Task_SendActSchoolServices" />
+    <bpmn:sequenceFlow id="Flow_11" sourceRef="Task_SendActSchoolServices" targetRef="End_SS_Released" />
+  </bpmn:process>
+
+  <bpmndi:BPMNDiagram id="BPMNDiagram_SS">
+    <bpmndi:BPMNPlane id="BPMNPlane_SS" bpmnElement="Collab_SocialService">
+      <bpmndi:BPMNShape id="Shape_Participant_Dependency" bpmnElement="Participant_Dependency" isHorizontal="true">
+        <dc:Bounds x="120" y="40" width="1660" height="90" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_Participant_TecNM_SS" bpmnElement="Participant_TecNM_SS" isHorizontal="true">
+        <dc:Bounds x="120" y="170" width="1660" height="570" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_Lane_SS_Student" bpmnElement="Lane_SS_Student" isHorizontal="true">
+        <dc:Bounds x="150" y="170" width="1630" height="190" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_SS_System" bpmnElement="Lane_SS_System" isHorizontal="true">
+        <dc:Bounds x="150" y="360" width="1630" height="170" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Lane_SS_Staff" bpmnElement="Lane_SS_Staff" isHorizontal="true">
+        <dc:Bounds x="150" y="530" width="1630" height="210" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNShape id="Shape_Start_SS" bpmnElement="Start_SS">
+        <dc:Bounds x="192" y="247" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_SubmitApplicationImss" bpmnElement="Task_SubmitApplicationImss">
+        <dc:Bounds x="270" y="225" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Svc_RegisterOpeningTx" bpmnElement="Svc_RegisterOpeningTx">
+        <dc:Bounds x="270" y="405" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_ReviewImssAndSol" bpmnElement="Task_ReviewImssAndSol">
+        <dc:Bounds x="270" y="585" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gw_ImssAndSolValid" bpmnElement="Gw_ImssAndSolValid" isMarkerVisible="true">
+        <dc:Bounds x="465" y="600" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gw_CancelOrRetry" bpmnElement="Gw_CancelOrRetry" isMarkerVisible="true">
+        <dc:Bounds x="565" y="600" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_FixImssOrApplication" bpmnElement="Task_FixImssOrApplication">
+        <dc:Bounds x="515" y="225" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_SS_Cancelled" bpmnElement="End_SS_Cancelled">
+        <dc:Bounds x="662" y="607" width="36" height="36" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Svc_ApproveOpening" bpmnElement="Svc_ApproveOpening">
+        <dc:Bounds x="700" y="405" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_UploadInitialDocs" bpmnElement="Task_UploadInitialDocs">
+        <dc:Bounds x="700" y="225" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Svc_PrefillOfficialPdfs" bpmnElement="Svc_PrefillOfficialPdfs">
+        <dc:Bounds x="900" y="405" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_SubmitBimonthlyAndCT" bpmnElement="Task_SubmitBimonthlyAndCT">
+        <dc:Bounds x="900" y="225" width="160" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_ReviewExpedientDocs" bpmnElement="Task_ReviewExpedientDocs">
+        <dc:Bounds x="900" y="585" width="160" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gw_DocOutcome" bpmnElement="Gw_DocOutcome" isMarkerVisible="true">
+        <dc:Bounds x="1105" y="600" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_ReuploadObservedDoc" bpmnElement="Task_ReuploadObservedDoc">
+        <dc:Bounds x="1110" y="225" width="150" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_RegisterPnc" bpmnElement="Task_RegisterPnc">
+        <dc:Bounds x="1185" y="585" width="145" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Gw_AllTenBlocksApproved" bpmnElement="Gw_AllTenBlocksApproved" isMarkerVisible="true">
+        <dc:Bounds x="1365" y="600" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Svc_ReleaseAndGenerateAct" bpmnElement="Svc_ReleaseAndGenerateAct">
+        <dc:Bounds x="1450" y="405" width="155" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_Task_SendActSchoolServices" bpmnElement="Task_SendActSchoolServices">
+        <dc:Bounds x="1450" y="585" width="155" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_End_SS_Released" bpmnElement="End_SS_Released">
+        <dc:Bounds x="1662" y="607" width="36" height="36" />
+      </bpmndi:BPMNShape>
+
+      <bpmndi:BPMNEdge id="Edge_Flow_01" bpmnElement="Flow_01">
+        <di:waypoint x="228" y="265" />
+        <di:waypoint x="270" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_02" bpmnElement="Flow_02">
+        <di:waypoint x="345" y="305" />
+        <di:waypoint x="345" y="405" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_03" bpmnElement="Flow_03">
+        <di:waypoint x="345" y="485" />
+        <di:waypoint x="345" y="585" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_04" bpmnElement="Flow_04">
+        <di:waypoint x="420" y="625" />
+        <di:waypoint x="465" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_OpenApproved" bpmnElement="Flow_OpenApproved">
+        <di:waypoint x="490" y="600" />
+        <di:waypoint x="490" y="445" />
+        <di:waypoint x="700" y="445" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_OpenRejected" bpmnElement="Flow_OpenRejected">
+        <di:waypoint x="515" y="625" />
+        <di:waypoint x="565" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_ToFixImss" bpmnElement="Flow_ToFixImss">
+        <di:waypoint x="590" y="600" />
+        <di:waypoint x="590" y="305" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_ToCancelled" bpmnElement="Flow_ToCancelled">
+        <di:waypoint x="615" y="625" />
+        <di:waypoint x="662" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_RetryOpening" bpmnElement="Flow_RetryOpening">
+        <di:waypoint x="515" y="265" />
+        <di:waypoint x="420" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_05" bpmnElement="Flow_05">
+        <di:waypoint x="775" y="405" />
+        <di:waypoint x="775" y="305" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_06" bpmnElement="Flow_06">
+        <di:waypoint x="850" y="265" />
+        <di:waypoint x="875" y="265" />
+        <di:waypoint x="875" y="445" />
+        <di:waypoint x="900" y="445" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_07" bpmnElement="Flow_07">
+        <di:waypoint x="975" y="405" />
+        <di:waypoint x="975" y="305" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_08" bpmnElement="Flow_08">
+        <di:waypoint x="980" y="305" />
+        <di:waypoint x="980" y="585" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_09" bpmnElement="Flow_09">
+        <di:waypoint x="1060" y="625" />
+        <di:waypoint x="1105" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_DocApproved" bpmnElement="Flow_DocApproved">
+        <di:waypoint x="1130" y="650" />
+        <di:waypoint x="1130" y="700" />
+        <di:waypoint x="1390" y="700" />
+        <di:waypoint x="1390" y="650" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_DocObserved" bpmnElement="Flow_DocObserved">
+        <di:waypoint x="1130" y="600" />
+        <di:waypoint x="1130" y="305" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_DocPnc" bpmnElement="Flow_DocPnc">
+        <di:waypoint x="1155" y="625" />
+        <di:waypoint x="1185" y="625" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_AfterPncContainment" bpmnElement="Flow_AfterPncContainment">
+        <di:waypoint x="1257" y="585" />
+        <di:waypoint x="1257" y="305" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_AfterReupload" bpmnElement="Flow_AfterReupload">
+        <di:waypoint x="1110" y="265" />
+        <di:waypoint x="1060" y="265" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_NextMilestone" bpmnElement="Flow_NextMilestone">
+        <di:waypoint x="1390" y="600" />
+        <di:waypoint x="1390" y="445" />
+        <di:waypoint x="1050" y="445" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_ReadyToRelease" bpmnElement="Flow_ReadyToRelease">
+        <di:waypoint x="1415" y="625" />
+        <di:waypoint x="1432" y="625" />
+        <di:waypoint x="1432" y="445" />
+        <di:waypoint x="1450" y="445" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_10" bpmnElement="Flow_10">
+        <di:waypoint x="1527" y="485" />
+        <di:waypoint x="1527" y="585" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Flow_11" bpmnElement="Flow_11">
+        <di:waypoint x="1605" y="625" />
+        <di:waypoint x="1662" y="625" />
+      </bpmndi:BPMNEdge>
+
+      <bpmndi:BPMNEdge id="Edge_Msg_DeliverCP" bpmnElement="Msg_DeliverCP">
+        <di:waypoint x="750" y="225" />
+        <di:waypoint x="750" y="130" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Msg_ReceiveCA" bpmnElement="Msg_ReceiveCA">
+        <di:waypoint x="800" y="130" />
+        <di:waypoint x="800" y="225" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_Msg_SignReports" bpmnElement="Msg_SignReports">
+        <di:waypoint x="980" y="130" />
+        <di:waypoint x="980" y="225" />
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</bpmn:definitions>
